@@ -1,0 +1,67 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?Set the Neon JDBC URL}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:?Set the Neon database user}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set the Neon database password}
+      DEVDYNAMICS_ADMIN_KEY: ${DEVDYNAMICS_ADMIN_KEY:?Set the DevDynamics admin key}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      DEVDYNAMICS_METRICS_KEY: ${DEVDYNAMICS_METRICS_KEY:-}
+      DEVDYNAMICS_SEARCH_ENABLED: ${DEVDYNAMICS_SEARCH_ENABLED:-false}
+      DEVDYNAMICS_SEARCH_INDEX: ${DEVDYNAMICS_SEARCH_INDEX:-devdynamics-activity}
+      SPRING_ELASTICSEARCH_URIS: ${SPRING_ELASTICSEARCH_URIS:-http://elasticsearch:9200}
+      SPRING_ELASTICSEARCH_USERNAME: ${SPRING_ELASTICSEARCH_USERNAME:-elastic}
+      SPRING_ELASTICSEARCH_PASSWORD: ${SPRING_ELASTICSEARCH_PASSWORD:-${ELASTIC_PASSWORD:-}}
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
+    profiles: [search]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.enrollment.enabled: "false"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    profiles: [observability]
+    depends_on: [app]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+              "--storage.tsdb.retention.time=7d"]
+    secrets: [metrics_key]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.2.4
+    profiles: [observability]
+    depends_on: [prometheus]
+    ports:
+      - "127.0.0.1:3000:3000"
+    entrypoint: ["/bin/sh", "-ec", 'test -n "$$GF_SECURITY_ADMIN_PASSWORD" || { echo "Set GRAFANA_ADMIN_PASSWORD" >&2; exit 1; }; exec /run.sh']
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+secrets:
+  metrics_key:
+    environment: DEVDYNAMICS_METRICS_KEY
+
+volumes:
+  elasticsearch-data:
+  prometheus-data:
+  grafana-data:

@@ -1,1 +1,146 @@
-# Devdynamics-Platform
+# DevDynamics Platform
+
+[GitHub repository](https://github.com/moto23/Devdynamics-Platform)
+
+DevDynamics is an Angular 21 engineering analytics workspace for repositories, commit activity, pull requests, contributors, search, and system health. Java 21 and Spring Boot serve the REST APIs, Flyway manages the independent Neon PostgreSQL database, and GitHub ingestion checkpoints each completed page. PostgreSQL is the default search engine. Elasticsearch and the Prometheus/Grafana stack are optional.
+
+[Desktop overview](docs/stage4/overview-1440.png) · [Tablet](docs/stage4/overview-768.png) · [Mobile](docs/stage4/overview-390.png) · [Search](docs/stage4/search-1440.png)
+
+## Build and test in PowerShell
+
+With JDK 21 configured in `JAVA_HOME`, run from the repository root.
+
+```powershell
+.\mvnw.cmd --version
+.\mvnw.cmd clean verify
+```
+
+The backend regression suite includes mocked data-access cases and real loopback HTTP checks. Live checks are listed under [Verification](#verification).
+
+## Run natively with Neon
+
+For first-time setup, copy the direct connection string or quoted `psql` command from the independent Neon project. Run the same command for setup and every subsequent session. The launcher saves the connection and generated admin key with Windows DPAPI under `%LOCALAPPDATA%\DevDynamics-Platform`, in a directory specific to the checkout. The same Windows account can reuse them after closing PowerShell, restarting VS Code, or rebooting. [Neon Java connection guide](https://neon.com/docs/guides/java) · [pgJDBC SSL configuration](https://jdbc.postgresql.org/documentation/ssl/)
+
+```powershell
+.\scripts\dev-local.ps1
+```
+
+### Run the Angular workspace
+
+With Node.js 24 and Java 21 available, start both services from the project root.
+
+```powershell
+.\scripts\dev-local.ps1 -Frontend
+```
+
+Open the printed frontend URL, normally `http://127.0.0.1:4200`. The launcher builds Angular, runs the backend smoke suite, and passes the actual backend port to the loopback gateway. Stop an earlier `dev-local.ps1` session before starting the combined launcher. The same saved DPAPI credentials are reused.
+
+The default demo workspace reads synthetic fixture data. Switch to GitHub workspace on the local launcher to view real repository activity, add or edit tracking settings, and queue a sync. The gateway passes the admin credential only from server to server, accepts operator requests from the frontend origin, and exposes neither protected metrics nor reindexing to the browser.
+
+The Docker build packages Angular inside the Spring Boot JAR and serves it on the same origin. The public UI exposes only the demo workspace. The loopback operator gateway runs exclusively during local development. [Frontend design system](frontend/DESIGN.md)
+
+Run `npm ci` and `npm run build` from `frontend/` for a standalone frontend build. From the root, `.\scripts\dev-local.ps1 -Frontend -VerifyOnly` starts both services, runs the backend and Chrome smoke suites, and stops the session. It uses installed Chrome, or the executable at `CHROME_PATH`.
+
+The launcher ignores inherited credentials and passes its selected backend port directly to the frontend. If a preferred port is occupied, it prints the alternate port. It leaves existing listeners alone. Press Ctrl+C to stop the session. Its Windows Job Object also closes the session’s child processes when the launcher exits.
+
+```powershell
+# Run only when the independent Neon connection details change. Copy the new connection first.
+.\scripts\dev-local.ps1 -ImportNeon
+```
+
+For optional Elasticsearch verification or other manual startup, set the variables in the terminal first. The managed launcher uses PostgreSQL search.
+
+```powershell
+$neonHost = Read-Host 'Neon direct endpoint hostname'
+$neonDb = Read-Host 'Neon database name'
+$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://${neonHost}:5432/${neonDb}?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&channelBinding=require"
+$env:SPRING_DATASOURCE_USERNAME = Read-Host 'Neon database role'
+$env:SPRING_DATASOURCE_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Neon password' -AsSecureString)).Password
+$env:DEVDYNAMICS_ADMIN_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'DevDynamics admin key' -AsSecureString)).Password
+.\mvnw.cmd spring-boot:run
+```
+
+Set `GITHUB_TOKEN` in the backend process for private repositories or a larger request budget. A fine-grained token needs repository Contents and Pull requests read access for the repositories you intend to ingest. An unset token enables rate-limited public ingestion. [GitHub REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+
+## Repository API
+
+Send `X-Admin-Key` with every `/api/v1/` request. The Actuator health endpoint is public.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /api/v1/repositories` | List active repositories by default. Accepts zero-based `page`, `size` from 1 to 100, and `includeInactive`. |
+| `POST /api/v1/repositories` | Register `{"fullName":"owner/name"}`. Names are canonicalized to lowercase and duplicates return HTTP 409. |
+| `GET /api/v1/repositories/{id}` | Read a repository by ID. |
+| `PUT /api/v1/repositories/{id}` | Replace `nickname`, `notes`, `pinned`, and `syncIntervalMinutes`. Supply `pinned` as a boolean. Use null for optional unset values. |
+| `PATCH /api/v1/repositories/{id}/activation` | Set `{"active":false}` to disable or `{"active":true}` to enable. |
+| `DELETE /api/v1/repositories/{id}` | Delete the repository and its associated ingestion records. |
+| `POST /api/v1/repositories/{id}/sync` | Queue a sync for an active GitHub repository. Returns HTTP 202 with the queued or existing unfinished run. |
+| `GET /api/v1/repositories/{id}/sync` | Read the latest run, including status, phase, retry time, and counts. |
+| `POST /api/v1/demo` | Initialize the labeled synthetic fixture. Safe to repeat. |
+
+Sync imports default-branch commits and pull requests updated within the initial 30-day window. Later runs use separate completed watermarks and a ten-minute overlap. Commit pages are anchored to a head SHA. PR pages are scanned in creation order and filtered by update time so edits to old PRs can be picked up without reshuffling pages. Page data and checkpoints commit together. Rate-limit pauses resume automatically. A repository opts into scheduled sync when `syncIntervalMinutes` is set.
+
+The sync scope is the default branch and its timestamp window. Older history, force-push reconciliation, and commits pushed with dates outside the overlap may need a future backfill. Run counters describe rows processed, so overlaps can contribute to more than one run. Analytics count stored rows.
+
+## Analytics API
+
+All routes are GET under `/api/v1/analytics`. They accept `repository` as `owner/name`, `contributor` as a GitHub login, `excludeBots`, `startDate` and `endDate` as ISO-8601 instants, and `demo=true` to query only the fixture.
+
+| Path | Result |
+| --- | --- |
+| `/summary` | Commit, repository, and contributor counts, PR totals, and average, median, and p95 merge cycle hours. PR totals retain the legacy repository/contributor scope. Dates scope commits and cycle-time metrics. |
+| `/commit-trends` | Daily commit counts by UTC author date. |
+| `/pr-cycle-time` | Average open-to-merge hours and merged count by UTC merge day. |
+| `/contributors` | Commit-based rankings with PR totals and the legacy activity score. Supports `search`, `sortBy` (`commits`, `repositories`, `lastActivity`, or `score`), and `descending`. |
+| `/activity` | Commit or pull request rows. Set `type=commits` or `type=pull-requests`. PR activity accepts `state=open\|closed\|merged` and uses PR update date. |
+
+Contributor and activity responses use `{items,pageInfo}`. Set `first` from 1 to 100 and pass the returned `pageInfo.endCursor` as `after` with the same filters. Normal analytics exclude all synthetic fixture rows.
+
+## Activity search
+
+`GET /api/v1/search` accepts `q`, `repository`, `contributor`, `type=commit\|pull-request`, and `demo=true`. Set zero-based `page` and `size` from 1 to 100. Results are newest first, with a 10,000-result window. The response includes `items`, `page`, `size`, `hasNext`, and `engine` (`postgresql` or `elasticsearch`). Both engines search commit messages or SHAs and PR titles or numbers. Tokenization can differ for punctuation.
+
+Elasticsearch is off by default. Set `DEVDYNAMICS_SEARCH_ENABLED=true` and `SPRING_ELASTICSEARCH_URIS`. For a secured cluster, set `SPRING_ELASTICSEARCH_USERNAME` and `SPRING_ELASTICSEARCH_PASSWORD`; use HTTPS when the cluster is off-host. Set a distinct `DEVDYNAMICS_SEARCH_INDEX` for each backend using a shared cluster. The configured role needs read, write, and index/alias management on that prefix. [Spring Boot Elasticsearch configuration](https://docs.spring.io/spring-boot/3.5/reference/data/nosql.html)
+
+After ingestion or repository changes, the app rebuilds the derived index in batches at the next scheduled refresh, normally within one minute. It publishes the new index through an alias only after a complete build. Requests fall back to PostgreSQL while the index is absent, stale, or unreachable. `POST /api/v1/search/reindex` forces a rebuild and uses the same admin authentication as search.
+
+```powershell
+.\scripts\smoke-local.ps1 -SeedDemo -Reindex -ExpectedEngine elasticsearch
+```
+
+## Metrics
+
+`GET /actuator/metrics`, `/actuator/metrics/{name}`, and `/actuator/prometheus` accept `X-Admin-Key` or the dedicated `X-Metrics-Key` set by `DEVDYNAMICS_METRICS_KEY`. The metrics key grants access only to metrics. Actuator publishes JVM memory, CPU, HTTP request counts, latency histograms and status codes. The ingestion counters and duration timer record committed pages and terminal success or failure. Processed record counts include upserted overlap rows. Cancels and retry pauses are excluded from the success-rate denominator. Grafana leaves the success rate blank when no runs finished in the query window.
+
+## Verification
+
+- A fresh PowerShell process reused the saved credentials and passed the full Neon and Chrome smoke suites. The browser checked navigation, analytics filters, search pagination, authentication boundaries, and 390, 768, and 1440px layouts.
+- Anonymous GitHub ingestion of `yii2-extensions/template` stored 6 unique commits and 7 unique pull requests. The incremental run processed 0 new records. Rewinding the checkpoints reprocessed 6 commits and 7 pull requests, with stored counts still 6 and 7. The public demo excluded those records. The temporary registry entry was removed.
+- The production-equivalent JAR served Angular and the REST APIs together using a dynamically selected `PORT`. Chrome verified direct route refresh and the demo workspace against live Neon. All 21 Maven tests passed.
+- The Docker image, Render deployment, and optional external Elasticsearch and monitoring services still need a hosted verification run.
+
+## Render deployment
+
+[render.yaml](render.yaml) defines one free Docker web service in Singapore with automatic deploys from `main`. The image builds Angular and Maven separately and runs Java 21 with a container-aware heap limit. Spring Boot binds to Render’s `PORT` and serves Angular and REST on one origin. Render checks `/actuator/health`. [Render Docker deployment](https://render.com/docs/docker) · [Render port binding](https://render.com/docs/web-services#port-binding)
+
+| Variable | Configuration |
+| --- | --- |
+| `SPRING_DATASOURCE_URL` | Required. Use `jdbc:postgresql://<neon-host>:5432/<database>?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&channelBinding=require`. Keep user and password separate. |
+| `SPRING_DATASOURCE_USERNAME` | Required. Role for the independent Neon database with access to the app schema and Flyway migrations. |
+| `SPRING_DATASOURCE_PASSWORD` | Required. Set in Render’s environment settings. |
+| `DEVDYNAMICS_ADMIN_KEY` | Required. The Blueprint generates it. Treat it as a server-side secret and use it only from a trusted API client. |
+| `GITHUB_TOKEN` | Optional. Enables private repository reads or higher GitHub quotas. |
+| `DEVDYNAMICS_METRICS_KEY` | Optional. Separate credential for metric scrapers. |
+| `DEVDYNAMICS_SEARCH_ENABLED` | Defaults to `false` in the Blueprint. For Elasticsearch, set `SPRING_ELASTICSEARCH_URIS` and any required `SPRING_ELASTICSEARCH_USERNAME`, `SPRING_ELASTICSEARCH_PASSWORD`, and `DEVDYNAMICS_SEARCH_INDEX`. |
+
+When deployment is authorized, create the Blueprint from the independent Platform repository and enter the three Neon values. Once health reports `UP`, initialize the fixture once through authenticated `POST /api/v1/demo`. Open the public URL, refresh `/search` directly, and confirm the demo and PostgreSQL search load. Protected endpoints require authentication and the public browser operates in demo mode.
+
+## Optional Docker Compose services
+
+On a future Docker-enabled host, export the JDBC and admin variables. Run `docker compose up -d --build` for the backend and PostgreSQL search. To include Elasticsearch, set `ELASTIC_PASSWORD` and `DEVDYNAMICS_SEARCH_ENABLED=true` and add `--profile search`. For the `observability` profile, set `DEVDYNAMICS_METRICS_KEY` and `GRAFANA_ADMIN_PASSWORD`. Prometheus reads its scrape key from a Compose secret. Grafana binds to host loopback on port 3000, while Elasticsearch and Prometheus stay on the Compose network. Use the Elasticsearch host prerequisites before enabling its profile. [Prometheus scrape configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/) · [Grafana provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/) · [Elasticsearch Docker requirements](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-prod)
+
+```powershell
+docker compose --profile search --profile observability config --quiet
+docker compose --profile search --profile observability up -d --build
+docker compose --profile observability exec prometheus promtool check config /etc/prometheus/prometheus.yml
+```

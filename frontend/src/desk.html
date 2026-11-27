@@ -1,0 +1,375 @@
+<div class="desk">
+  @if (screen() === 'detail') {
+    <a class="back-link" routerLink="/repositories" [queryParams]="workspace()">All repositories</a>
+  }
+  <div class="page-head">
+    <div>
+      <h1>{{data().repository?.fullName || heading()[0]}}</h1>
+      <p>{{heading()[1]}}</p>
+    </div>
+    @if (screen() === 'system') {
+      <button type="button" class="quiet" (click)="reload()"><dd-icon name="refresh" />Refresh status</button>
+    } @else if (screen() === 'overview') {
+      <button type="button" class="quiet" [attr.aria-expanded]="filterOpen()" (click)="filterOpen.set(!filterOpen())">
+        <dd-icon name="calendar" />{{text('from') || text('to') ? 'Filtered dates' : 'All dates'}}
+      </button>
+    }
+  </div>
+
+  @if (demo() && screen() === 'overview') {
+    <div class="demo-strip"><dd-icon name="flask" /><strong>Demo workspace</strong>
+      <span>Sample activity from the DevDynamics fixture.</span></div>
+  }
+
+  @if (['commits', 'pulls', 'contributors'].includes(screen()) || (screen() === 'overview' && filterOpen())) {
+    <form class="filters" (submit)="apply($event)" aria-label="Analytics filters">
+      @if (screen() !== 'overview') {
+        <label>Repository<select name="repository" [value]="text('repository')">
+          <option value="">All repositories</option>
+          @for (repo of data().repositories?.items ?? []; track repo.id) {
+            <option [value]="repo.fullName" [selected]="text('repository') === repo.fullName">{{repo.fullName}}</option>
+          }
+        </select></label>
+      }
+      @if (screen() === 'contributors') {
+        <label>Find a contributor<input name="search" type="search" maxlength="150" [value]="text('search')" placeholder="Name or login"></label>
+        <label>Sort by<select name="sortBy" [value]="text('sortBy') || 'commits'">
+          <option value="commits">Commits</option><option value="repositories">Repositories</option>
+          <option value="lastActivity">Recent activity</option><option value="score">Contribution score</option>
+        </select></label>
+        <label>Order<select name="descending" [value]="text('descending') || 'true'">
+          <option value="true">Descending</option><option value="false">Ascending</option>
+        </select></label>
+      } @else if (screen() !== 'overview') {
+        <label>Contributor<input name="contributor" [value]="text('contributor')" maxlength="100" placeholder="GitHub login"></label>
+      }
+      <label>From<input name="from" type="date" [value]="text('from')"></label>
+      <label>To<input name="to" type="date" [value]="text('to')"></label>
+      @if (screen() === 'pulls') {
+        <label>PR state<select name="state" [value]="text('state')">
+          <option value="">All states</option><option value="open">Open</option><option value="merged">Merged</option>
+          <option value="closed">Closed</option>
+        </select></label>
+      }
+      @if (screen() === 'contributors' || screen() === 'commits') {
+        <label>Bot accounts<select name="bots" [value]="text('bots') || 'true'">
+          <option value="true">Include bots</option><option value="false">Exclude bots</option>
+        </select></label>
+      }
+      <div class="filter-actions"><button class="primary" type="submit">Apply filters</button>
+        <button class="quiet" type="button" (click)="reset()">Clear</button></div>
+    </form>
+  }
+
+  @if (screen() === 'search') {
+    <form class="filters search-filters" (submit)="apply($event)" aria-label="Activity search">
+      <label class="keyword">Keyword<input type="search" name="q" maxlength="200" [value]="text('q')" placeholder="Commit message, SHA or PR title"></label>
+      <label>Repository<select name="repository" [value]="text('repository')">
+        <option value="">All repositories</option>
+        @for (repo of data().repositories?.items ?? []; track repo.id) {
+          <option [value]="repo.fullName" [selected]="text('repository') === repo.fullName">{{repo.fullName}}</option>
+        }
+      </select></label>
+      <label>Contributor<input name="contributor" maxlength="100" [value]="text('contributor')" placeholder="GitHub login"></label>
+      <label>Activity type<select name="type" [value]="text('type')">
+        <option value="">All activity</option><option value="commit">Commits</option><option value="pull-request">Pull requests</option>
+      </select></label>
+      <div class="filter-actions"><button class="primary" type="submit"><dd-icon name="search" />Search</button>
+        <button class="quiet" type="button" (click)="reset()">Clear</button></div>
+    </form>
+  }
+
+  @if (screen() === 'repositories') {
+    <form class="filters" (submit)="apply($event)" aria-label="Repository filters">
+      <label class="keyword">Repository name<input type="search" name="search" maxlength="140" [value]="text('search')" placeholder="Filter by owner or name"></label>
+      @if (!demo()) {
+        <label>Registry status<select name="includeInactive" [value]="text('includeInactive') || 'false'">
+          <option value="false">Active repositories</option><option value="true">Include inactive</option>
+        </select></label>
+      }
+      <div class="filter-actions"><button class="primary" type="submit">Filter</button>
+        <button class="quiet" type="button" (click)="reset()">Clear</button></div>
+    </form>
+    @if (!demo()) {
+      <details class="disclosure">
+        <summary>Add a GitHub repository</summary>
+        <form class="filters" (submit)="add($event)">
+          <label>Owner and repository<input name="fullName" required maxlength="140" placeholder="owner/repository"></label>
+          <button class="quiet" type="submit" [disabled]="saving()">Add repository</button>
+        </form>
+      </details>
+    }
+  }
+
+  @if (notice()) { <p class="notice" role="status">{{notice()}}</p> }
+
+  @if (pending()) {
+    <div class="loading" role="status"><span>Loading workspace</span><i></i><i></i><i></i></div>
+  } @else if (error()) {
+    <div class="empty error" role="alert">{{error()}} <button class="quiet" type="button" (click)="reload()">Retry</button></div>
+  } @else {
+    @switch (screen()) {
+      @case ('overview') {
+        <ng-container [ngTemplateOutlet]="stats" />
+        <div class="analytics-grid">
+          <section class="panel timeline-panel">
+            <div class="panel-title"><div><h2>Engineering activity</h2><p>Daily commits on the default branch</p></div>
+              <a class="inline-link" routerLink="/commits" [queryParams]="workspace()">Commit analytics <dd-icon name="arrow" /></a></div>
+            <dd-timeline [series]="trend()" [from]="text('from')" label="Commits by day (UTC)" />
+            <div class="plot-foot"><span class="series-label">Commits</span><span>UTC</span></div>
+          </section>
+          <section class="panel calendar-panel">
+            <div class="panel-title"><div><h2>Contributions</h2><p>Daily commit frequency</p></div><dd-icon name="calendar" /></div>
+            <dd-heatmap [series]="data().trends ?? []" [from]="text('from')" [to]="text('to')" (daySelected)="drillDay($event)" />
+            @if (data().summary; as summary) {
+              <div class="panel-rule"></div>
+              <div class="compact-number"><strong>{{summary.contributorCount | number}}</strong>
+                <div>{{summary.contributorCount === 1 ? 'Active contributor' : 'Active contributors'}}
+                  <small>With commits in the selected range</small></div>
+              </div>
+            }
+          </section>
+        </div>
+        <div class="detail-grid">
+          <section class="panel">
+            <div class="panel-title"><div><h2>Repository performance</h2><p>Reported activity by repository</p></div>
+              <a class="inline-link" routerLink="/repositories" [queryParams]="workspace()">Explore <dd-icon name="arrow" /></a></div>
+            @if (data().repoStats?.length) {
+              <div class="table-wrap"><table class="data-table">
+                <thead><tr><th scope="col">Repository</th><th scope="col" class="number">Commits</th><th scope="col" class="number">PRs</th></tr></thead>
+                <tbody>
+                  @for (item of data().repoStats; track item.repository.id) {
+                    <tr><th scope="row"><a [routerLink]="repoLink(item.repository.id)" [queryParams]="workspace()">{{item.repository.fullName}}</a></th>
+                      <td class="number">{{(item.summary?.totalCommits | number) ?? 'n/a'}}</td>
+                      <td class="number">{{(item.summary?.totalPullRequests | number) ?? 'n/a'}}</td></tr>
+                  }
+                </tbody>
+              </table></div>
+            } @else { <p class="empty">No tracked repositories in this workspace.</p> }
+          </section>
+          <section class="panel">
+            <div class="panel-title"><div><h2>Recent activity</h2><p>Latest recorded events</p></div>
+              <a class="inline-link" routerLink="/search" [queryParams]="workspace()">Search <dd-icon name="arrow" /></a></div>
+            <ol class="activity-feed">
+              @for (item of recent(); track item.key) {
+                <li><span class="event-mark" [class.event-pr]="item.type === 'pull-request'"><dd-icon [name]="item.type === 'commit' ? 'commits' : 'pulls'" /></span>
+                  <div><strong>{{title(item.name)}}</strong><small>{{item.state}} / {{item.repository}}</small></div>
+                  <time [attr.datetime]="item.date">{{item.date | date:'MMM d':'UTC'}}</time></li>
+              } @empty { <li class="empty">No events in this range.</li> }
+            </ol>
+          </section>
+        </div>
+      }
+      @case ('repositories') {
+        @if (data().repositories; as pageData) {
+          <section class="panel">
+            <div class="panel-title"><div><h2>Tracked repositories</h2><p>{{demo() ? 'Read-only sample registry' : 'GitHub registry'}}</p></div></div>
+            @if (pageData.items.length) {
+              <div class="table-wrap"><table class="data-table">
+                <thead><tr><th scope="col">Repository</th><th scope="col">Source</th><th scope="col">Status</th></tr></thead>
+                <tbody>@for (repo of pageData.items; track repo.id) {
+                  <tr><th scope="row"><a [routerLink]="repoLink(repo.id)" [queryParams]="workspace()">{{repo.fullName}}</a>
+                    @if (repo.nickname) { <small>{{repo.nickname}}</small> }
+                  </th><td>{{repo.provider === 'demo' ? 'Demo fixture' : 'GitHub'}}</td>
+                    <td><span class="state" [class.good]="repo.active">{{repo.active ? 'Active' : 'Inactive'}}</span></td></tr>
+                }</tbody>
+              </table></div>
+            } @else { <p class="empty">No repositories match. Clear the filter{{demo() ? '' : ' or add a repository'}}.</p> }
+            <ng-container [ngTemplateOutlet]="pages" [ngTemplateOutletContext]="{next: pageData.hasNext, offset: true}" />
+          </section>
+        }
+      }
+      @case ('detail') {
+        @if (data().repository; as repository) {
+          @if (!demo()) {
+            <section class="panel operations">
+              <div class="panel-title"><div><h2>Synchronization</h2>
+                @if (data().run; as run) {
+                  <p>{{label(run.status)}} / {{label(run.phase)}} / {{run.commitsIngested}} commits / {{run.pullRequestsIngested}} PRs</p>
+                  @if (run.completedAtUtc) { <p>Finished {{run.completedAtUtc | date:'medium':'UTC'}} UTC</p> }
+                  @if (run.retryAtUtc) { <p>Retry scheduled {{run.retryAtUtc | date:'medium':'UTC'}} UTC</p> }
+                  @if (run.error) { <p class="error">{{run.error}}</p> }
+                } @else { <p>No synchronization runs recorded.</p> }
+              </div><div class="filter-actions">
+                <button class="primary" type="button" [disabled]="!repository.active || saving()" (click)="action('POST', 'repositories/' + repository.id + '/sync', {}, 'Synchronization requested.')">Sync now</button>
+                <button class="quiet" type="button" (click)="reload()">Refresh status</button>
+              </div></div>
+              <details class="disclosure">
+                <summary>Repository settings</summary>
+                <form class="filters" (submit)="edit($event, repository)">
+                  <label>Nickname<input name="nickname" maxlength="120" [value]="repository.nickname ?? ''"></label>
+                  <label>Notes<input name="notes" maxlength="1000" [value]="repository.notes ?? ''"></label>
+                  <label>Sync interval, minutes<input name="interval" type="number" min="1" [value]="repository.syncIntervalMinutes ?? ''"></label>
+                  <label class="checkbox-label"><input type="checkbox" name="pinned" [checked]="!!repository.pinned">Pinned</label>
+                  <button type="submit" class="quiet" [disabled]="saving()">Save settings</button>
+                  <button type="button" class="quiet" [disabled]="saving()" (click)="action('PATCH', 'repositories/' + repository.id + '/activation', {active: !repository.active}, 'Repository status updated.')">{{repository.active ? 'Deactivate' : 'Activate'}}</button>
+                </form>
+              </details>
+            </section>
+          } @else {
+            <p class="demo-strip"><dd-icon name="flask" />Read-only demo fixture. GitHub synchronization is available in the local operator workspace.</p>
+          }
+          <ng-container [ngTemplateOutlet]="stats" />
+          <section class="panel full-plot">
+            <div class="panel-title"><div><h2>Repository activity</h2><p>Daily commits in UTC</p></div></div>
+            <dd-timeline [series]="trend()" label="Repository commits by day (UTC)" />
+          </section>
+          <div class="segmented" aria-label="Repository activity type">
+            <button type="button" [attr.aria-pressed]="text('tab') !== 'pulls'" (click)="update({tab: null})">Commits</button>
+            <button type="button" [attr.aria-pressed]="text('tab') === 'pulls'" (click)="update({tab: 'pulls'})">Pull requests</button>
+          </div>
+          <ng-container [ngTemplateOutlet]="text('tab') === 'pulls' ? pullTable : commitTable" />
+        } @else { <p class="empty">This repository is unavailable in the current workspace.</p> }
+      }
+      @case ('commits') {
+        <div class="analytics-grid">
+          <section class="panel timeline-panel">
+            <div class="panel-title"><div><h2>Commit frequency</h2><p>Daily commits on the default branch</p></div></div>
+            <dd-timeline [series]="trend()" [from]="text('from')" label="Commit frequency by day (UTC)" />
+            <div class="plot-foot"><span class="series-label">Commits</span><span>UTC</span></div>
+          </section>
+          <section class="panel calendar-panel">
+            <div class="panel-title"><div><h2>Contribution calendar</h2><p>Select an active day to filter commits</p></div></div>
+            <dd-heatmap [series]="data().trends ?? []" [from]="text('from')" [to]="text('to')" (daySelected)="drillDay($event)" />
+          </section>
+        </div>
+        <ng-container [ngTemplateOutlet]="commitTable" />
+      }
+      @case ('pulls') {
+        <div class="analytics-grid">
+          <section class="panel timeline-panel">
+            <div class="panel-title"><div><h2>Time to merge</h2><p>Average hours by merge date in UTC</p></div></div>
+            <dd-timeline [series]="cycle()" [showZeros]="false" label="Average PR cycle hours by merge day (UTC)" />
+            @if (data().cycles?.length && data().summary; as summary) {
+              <div class="plot-foot"><span>Median {{summary.medianPrCycleHours | number:'1.0-1'}} h</span><span>95th percentile {{summary.p95PrCycleHours | number:'1.0-1'}} h</span></div>
+            }
+          </section>
+          @if (data().summary; as summary) {
+            <section class="panel">
+              <div class="panel-title"><div><h2>PR states</h2><p>All recorded PRs for the repository and contributor scope</p></div></div>
+              <dl class="status-breakdown">
+                <div><dt>Merged</dt><dd class="mint">{{summary.mergedPullRequests | number}}</dd></div>
+                <div><dt>Open</dt><dd class="blue">{{summary.openPullRequests | number}}</dd></div>
+                <div><dt>Closed without merge</dt><dd class="amber">{{summary.totalPullRequests - summary.mergedPullRequests - summary.openPullRequests | number}}</dd></div>
+              </dl>
+            </section>
+          }
+        </div>
+        <ng-container [ngTemplateOutlet]="pullTable" />
+      }
+      @case ('contributors') {
+        @if (data().contributors; as contributors) {
+          <section class="panel">
+            <div class="panel-title"><div><h2>Contributor activity</h2><p>Contributors with commits in the selected range</p></div></div>
+            @if (contributors.items.length) {
+              <div class="table-wrap"><table class="data-table">
+                <thead><tr><th scope="col">Contributor</th><th scope="col" class="number">Commits</th><th scope="col" class="number">PRs opened</th>
+                  <th scope="col" class="number">PRs merged</th><th scope="col" class="number">Repositories</th><th scope="col" class="number">Score</th></tr></thead>
+                <tbody>@for (person of contributors.items; track person.login) {
+                  <tr><th scope="row"><a routerLink="/commits" [queryParams]="contributorLink(person.login)">{{person.name || person.login}}</a>
+                    <small>{{person.login}}{{person.isBot ? ' / Bot' : ''}}</small></th>
+                    <td class="number">{{person.commits | number}}</td><td class="number">{{person.pullRequestsOpened | number}}</td>
+                    <td class="number">{{person.pullRequestsMerged | number}}</td><td class="number">{{person.repositoryCount | number}}</td>
+                    <td class="number">{{person.score | number}}</td></tr>
+                }</tbody>
+              </table></div>
+            } @else { <p class="empty">No contributors match the selected filters.</p> }
+            <ng-container [ngTemplateOutlet]="pages" [ngTemplateOutletContext]="{next: contributors.pageInfo.hasNextPage, cursor: contributors.pageInfo.endCursor}" />
+          </section>
+        }
+      }
+      @case ('search') {
+        @if (data().search; as results) {
+          <section class="panel">
+            <div class="panel-title"><div><h2>Search results</h2><p>Ordered by most recent activity</p></div>
+              <span class="state engine">Served by {{engine(results.engine)}}</span></div>
+            @if (results.items.length) {
+              <div class="table-wrap"><table class="data-table">
+                <thead><tr><th scope="col">Activity</th><th scope="col">Repository</th><th scope="col">Contributor</th><th scope="col">Date</th></tr></thead>
+                <tbody>@for (item of results.items; track item.type + item.rowId) {
+                  <tr><th scope="row">{{title(item.title)}}<small>{{item.type === 'commit' ? 'Commit' : 'Pull request'}} / {{item.reference.slice(0, 12)}}</small></th>
+                    <td><a [routerLink]="repoLink(item.repositoryId)" [queryParams]="workspace()">{{item.repository}}</a></td>
+                    <td>{{item.contributor || 'Unlinked'}}</td><td>{{item.occurredAt | date:'MMM d, y':'UTC'}}</td></tr>
+                }</tbody>
+              </table></div>
+            } @else { <p class="empty">No activity matches. Change the keyword or clear a filter.</p> }
+            <ng-container [ngTemplateOutlet]="pages" [ngTemplateOutletContext]="{next: results.hasNext, offset: true}" />
+          </section>
+        }
+      }
+      @case ('system') {
+        @if (data().health; as health) {
+          <section class="panel system-panel">
+            <div class="panel-title"><div><h2>Service checks</h2><p>Status from the current backend response</p></div></div>
+            <dl class="service-list">
+              <div><dt>Spring Boot API</dt><dd class="state good">{{health.api === 'UP' ? 'Available' : health.api}}</dd></div>
+              <div><dt>PostgreSQL</dt><dd class="state" [class.good]="health.database === 'UP'">{{health.database === 'UP' ? 'Available' : 'Unavailable'}}</dd></div>
+              <div><dt>Search engine</dt><dd class="state">{{data().search ? engine(data().search!.engine) : 'Unavailable'}}</dd></div>
+              <div><dt>Elasticsearch</dt><dd class="state">{{!health.elasticsearchConfigured ? 'Disabled' : data().search?.engine === 'elasticsearch' ? 'Available' : 'Configured, fallback or unavailable'}}</dd></div>
+              <div><dt>Operational metrics</dt><dd class="state">Protected</dd></div>
+            </dl>
+          </section>
+        }
+      }
+    }
+  }
+</div>
+
+<ng-template #stats>
+  <div class="stats">
+    @for (metric of metrics(); track metric.label) {
+      <a class="stat" [routerLink]="metric.route" [queryParams]="workspace()">
+        <span>{{metric.label}}</span><strong [class]="metric.accent">{{metric.value === null ? 'n/a' : (metric.value | number:'1.0-1')}}<small>{{metric.value === null ? '' : metric.suffix}}</small></strong>
+        <span class="stat-detail">{{metric.detail}}</span>
+      </a>
+    }
+  </div>
+</ng-template>
+
+<ng-template #commitTable>
+  @if (data().commits; as commits) {
+    <section class="panel table-panel">
+      <div class="panel-title"><div><h2>Commits</h2><p>Most recent first</p></div></div>
+      @if (commits.items.length) {
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th scope="col">Commit</th><th scope="col">Contributor</th><th scope="col">Repository</th><th scope="col">Date</th></tr></thead>
+          <tbody>@for (commit of commits.items; track commit.repository.fullName + commit.sha) {
+            <tr><th scope="row">{{title(commit.message)}}<small>{{commit.sha.slice(0, 10)}}</small></th>
+              <td>{{commit.contributor?.login || commit.authorName}}</td><td>{{commit.repository.fullName}}</td>
+              <td>{{commit.committedAt | date:'MMM d, y':'UTC'}}</td></tr>
+          }</tbody>
+        </table></div>
+      } @else { <p class="empty">No commits match the selected filters.</p> }
+      <ng-container [ngTemplateOutlet]="pages" [ngTemplateOutletContext]="{next: commits.pageInfo.hasNextPage, cursor: commits.pageInfo.endCursor}" />
+    </section>
+  }
+</ng-template>
+
+<ng-template #pullTable>
+  @if (data().pulls; as pulls) {
+    <section class="panel table-panel">
+      <div class="panel-title"><div><h2>Pull request activity</h2><p>Most recently updated first</p></div></div>
+      @if (pulls.items.length) {
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th scope="col">Pull request</th><th scope="col">Status</th><th scope="col">Contributor</th><th scope="col">Updated</th></tr></thead>
+          <tbody>@for (pull of pulls.items; track pull.repository.fullName + pull.number) {
+            <tr><th scope="row">{{pull.title}}<small>#{{pull.number}} / {{pull.repository.fullName}}</small></th>
+              <td><span class="state" [class.good]="pull.mergedAt" [class.waiting]="pull.state === 'open'">{{prState(pull)}}</span></td>
+              <td>{{pull.authorLogin || 'Unlinked'}}</td><td>{{pull.updatedAt | date:'MMM d, y':'UTC'}}</td></tr>
+          }</tbody>
+        </table></div>
+      } @else { <p class="empty">No pull requests match the selected filters.</p> }
+      <ng-container [ngTemplateOutlet]="pages" [ngTemplateOutletContext]="{next: pulls.pageInfo.hasNextPage, cursor: pulls.pageInfo.endCursor}" />
+    </section>
+  }
+</ng-template>
+
+<ng-template #pages let-next="next" let-cursor="cursor" let-offset="offset">
+  @if (next || (offset ? page() > 0 : trail().length > 0)) {
+    <nav class="pagination" aria-label="Results pages">
+      <button class="quiet" type="button" [disabled]="offset ? page() === 0 : !trail().length" (click)="paginate(false, null, offset)">Previous</button>
+      <span>Page {{(offset ? page() : trail().length) + 1}}</span>
+      <button class="quiet" type="button" [disabled]="!next" (click)="paginate(true, cursor, offset)">Next</button>
+    </nav>
+  }
+</ng-template>

@@ -1,0 +1,27 @@
+:root {
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --space-20: 20px; --space-28: 28px; --space-32: 32px; --space-36: 36px; --space-48: 48px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --color-error: oklch(77% 0.119 28); --color-success: oklch(82% 0.14 157);
+  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  color-scheme: dark;
+  --color-paper: oklch(18.5% 0.012 160); --color-paper-2: oklch(21% 0.012 160); --color-paper-3: oklch(24% 0.013 160);
+  --color-rail: oklch(16.8% 0.011 160); --color-panel: oklch(22.4% 0.013 163);
+  --color-ink: oklch(96% 0.007 158); --color-ink-2: oklch(81% 0.017 155); --color-muted: oklch(69% 0.023 158);
+  --color-rule: oklch(31.5% 0.019 161); --color-grid: oklch(29% 0.017 162);
+  --color-field-edge: oklch(62% 0.033 160);
+  --color-accent: oklch(80% 0.153 159); --color-accent-ink: oklch(22% 0.035 161); --color-focus: oklch(89% 0.13 161);
+  --color-selected: oklch(27% 0.047 161); --color-tint: oklch(24.5% 0.041 161);
+  --color-mint: oklch(91% 0.102 161); --color-blue: oklch(78% 0.081 270); --color-amber: oklch(81% 0.087 79);
+  --color-plot-area: oklch(63% 0.13 155 / 0.18); --color-heat-start: oklch(49% 0.10 156);
+  --color-shadow: oklch(10% 0.012 161 / 0.50);
+  --font-display: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-display); --font-outlier: var(--font-body);
+  --radius-card: 13px; --radius-input: 8px; --radius-pill: 999px; --rule-hair: 1px; --shadow-card: none;
+  --app-width: 1536px; --rail-width: 224px; --desk-gutter: var(--space-36); --desk-gap: var(--space-20);
+  --tracking-display: -0.02em;
+}

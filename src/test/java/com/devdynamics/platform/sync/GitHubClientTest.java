@@ -1,0 +1,82 @@
+package com.devdynamics.platform.sync;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpResponse;
+import org.springframework.web.client.RestClient;
+
+class GitHubClientTest {
+    @Test
+    void followsOnlyTrustedPaginationAndReadsTheAuthorDate() {
+        URI next = URI.create("https://api.github.com/repositories/10/commits?page=2&sha=fixed");
+        GitHubClient github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            assertEquals("Bearer token-for-test", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            assertTrue(request.getURI().getQuery().contains("sha=fixed"));
+            var response = json(HttpStatus.OK, """
+                    [{"sha":"abc","commit":{"author":{"name":"Example","date":"2026-01-05T01:00:00Z"},
+                      "committer":{"date":"2026-01-06T01:00:00Z"},"message":"commit"},"author":null}]
+                    """);
+            response.getHeaders().set(HttpHeaders.LINK, "<" + next + ">; rel=\"next\"");
+            return response;
+        }), "token-for-test");
+        Instant end = Instant.parse("2026-02-01T00:00:00Z");
+        var page = github.commits(github.commitsUrl("owner/project", "fixed", end.minusSeconds(60), end));
+        assertEquals(next, page.next());
+        assertEquals(Instant.parse("2026-01-05T01:00:00Z"), page.items().getFirst().committedAt());
+        assertNull(page.items().getFirst().contributor());
+        assertThrows(GitHubClient.Failure.class, () -> github.commits(URI.create("https://api.github.com@example.org/")));
+    }
+
+    @Test
+    void unauthenticatedRequestsRespectRetryAfter() {
+        GitHubClient github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            assertNull(request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            var response = json(HttpStatus.TOO_MANY_REQUESTS, "{}");
+            response.getHeaders().set(HttpHeaders.RETRY_AFTER, "60");
+            return response;
+        }), "");
+        var failure = assertThrows(GitHubClient.Failure.class, () -> github.metadata("owner/project"));
+        assertNotNull(failure.retryAt);
+        assertTrue(failure.retryAt.isAfter(Instant.now()));
+    }
+
+    @Test
+    void includesRecentEditsToOldPullRequestsAndStopsBeyondTheCreationBoundary() {
+        GitHubClient github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            assertTrue(request.getURI().getQuery().contains("sort=created&direction=asc"));
+            var response = json(HttpStatus.OK, """
+                    [{"created_at":"2025-02-01T00:00:00Z","updated_at":"2025-02-03T00:00:00Z"},
+                     {"id":101,"number":7,"title":"Old PR","state":"closed","created_at":"2025-06-01T00:00:00Z",
+                      "updated_at":"2026-01-07T00:00:00Z","merged_at":"2026-01-06T00:00:00Z"},
+                     {"created_at":"2026-01-09T00:00:00Z"}]
+                    """);
+            response.getHeaders().set(HttpHeaders.LINK,
+                    "<https://api.github.com/repositories/10/pulls?page=2>; rel=\"next\"");
+            return response;
+        }), "");
+        var page = github.pulls(github.pullsUrl("owner/project"), Instant.parse("2026-01-01T00:00:00Z"),
+                Instant.parse("2026-01-08T00:00:00Z"));
+        assertEquals(1, page.items().size());
+        assertEquals(7, page.items().getFirst().number());
+        assertEquals(Instant.parse("2026-01-06T00:00:00Z"), page.items().getFirst().mergedAt());
+        assertNull(page.next());
+    }
+
+    private MockClientHttpResponse json(HttpStatus status, String body) {
+        var response = new MockClientHttpResponse(body.getBytes(StandardCharsets.UTF_8), status);
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        return response;
+    }
+}

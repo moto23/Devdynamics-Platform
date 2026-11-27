@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+
+scrape_configs:
+  - job_name: devdynamics
+    metrics_path: /actuator/prometheus
+    http_headers:
+      X-Metrics-Key:
+        files: [/run/secrets/metrics_key]
+    static_configs:
+      - targets: ["app:8080"]

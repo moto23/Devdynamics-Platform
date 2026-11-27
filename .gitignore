@@ -1,0 +1,13 @@
+/.reference/
+/target/
+.env
+.env.*
+.local/
+*.clixml
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.angular/
+/.agents/skills/
+/skills-lock.json
+.hallmark/
+*.log

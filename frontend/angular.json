@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "cli": { "analytics": false },
+  "projects": {
+    "devdynamics": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts", "index": "src/index.html", "tsConfig": "tsconfig.json",
+            "outputPath": "dist/devdynamics", "styles": ["src/styles.css"],
+            "assets": [{ "glob": "**/*", "input": "public" }],
+            "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": false },
+            "outputHashing": "all"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: devdynamics-platform
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: DEVDYNAMICS_ADMIN_KEY
+        generateValue: true
+      - key: DEVDYNAMICS_SEARCH_ENABLED
+        value: "false"
+      - key: DEVDYNAMICS_SYNC_POLL_MS
+        value: "15000"
