@@ -121,19 +121,19 @@ After ingestion or repository changes, the app rebuilds the derived index in bat
 
 ## Render deployment
 
-[render.yaml](render.yaml) defines one free Docker web service in Singapore with automatic deploys from `main`. The image builds Angular and Maven separately and runs Java 21 with a container-aware heap limit. Spring Boot binds to Render’s `PORT` and serves Angular and REST on one origin. Render checks `/actuator/health`. [Render Docker deployment](https://render.com/docs/docker) · [Render port binding](https://render.com/docs/web-services#port-binding)
+[render.yaml](render.yaml) describes one free Docker web service in Singapore with automatic deploys from `main`. The image builds Angular and Maven separately and runs Java 21 with a container-aware heap limit. Spring Boot binds to Render’s `PORT` and serves Angular and REST on one origin. Render checks `/actuator/health`. [Render Docker deployment](https://render.com/docs/docker) · [Render port binding](https://render.com/docs/web-services#port-binding)
 
 | Variable | Configuration |
 | --- | --- |
 | `SPRING_DATASOURCE_URL` | Required. Use `jdbc:postgresql://<neon-host>:5432/<database>?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&channelBinding=require`. Keep user and password separate. |
 | `SPRING_DATASOURCE_USERNAME` | Required. Role for the independent Neon database with access to the app schema and Flyway migrations. |
-| `SPRING_DATASOURCE_PASSWORD` | Required. Set in Render’s environment settings. |
-| `DEVDYNAMICS_ADMIN_KEY` | Required. The Blueprint generates it. Treat it as a server-side secret and use it only from a trusted API client. |
+| `SPRING_DATASOURCE_PASSWORD` | Required. Store in a Render Secret File. |
+| `DEVDYNAMICS_ADMIN_KEY` | Required. Generate a separate production key and store it in a Render Secret File. |
 | `GITHUB_TOKEN` | Optional. Enables private repository reads or higher GitHub quotas. |
 | `DEVDYNAMICS_METRICS_KEY` | Optional. Separate credential for metric scrapers. |
 | `DEVDYNAMICS_SEARCH_ENABLED` | Defaults to `false` in the Blueprint. For Elasticsearch, set `SPRING_ELASTICSEARCH_URIS` and any required `SPRING_ELASTICSEARCH_USERNAME`, `SPRING_ELASTICSEARCH_PASSWORD`, and `DEVDYNAMICS_SEARCH_INDEX`. |
 
-When deployment is authorized, create the Blueprint from the independent Platform repository and enter the three Neon values. Once health reports `UP`, initialize the fixture once through authenticated `POST /api/v1/demo`. Open the public URL, refresh `/search` directly, and confirm the demo and PostgreSQL search load. Protected endpoints require authentication and the public browser operates in demo mode.
+Use the independent Platform repository and a Hobby workspace without a payment method. To keep credentials out of Docker build arguments, attach four Render Secret Files named `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and `DEVDYNAMICS_ADMIN_KEY`. Each file contains only its corresponding value. The deployment sets `SPRING_CONFIG_IMPORT=configtree:/etc/secrets/` so Spring reads them at runtime. Keep optional credentials in server-side secret files if enabled. After health reports `UP`, initialize the fixture through authenticated `POST /api/v1/demo`. Free instances can take about a minute to wake after idling. [Render Docker secrets](https://render.com/docs/docker-secrets) · [Render Free limits](https://render.com/docs/free)
 
 ## Optional Docker Compose services
 

@@ -17,7 +17,7 @@ RUN sh ./mvnw -B -ntp -Dmaven.test.skip=true package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /workspace/target/devdynamics-platform.jar app.jar
-USER 10001:10001
+USER 10001:1000
 ENV SERVER_ADDRESS=0.0.0.0 \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=55.0 -XX:+UseSerialGC -XX:ActiveProcessorCount=2"
 EXPOSE 8080
