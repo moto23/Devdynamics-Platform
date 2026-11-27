@@ -1,6 +1,6 @@
 # DevDynamics Platform
 
-[GitHub repository](https://github.com/moto23/Devdynamics-Platform)
+[Live demo](https://devdynamics-platform.onrender.com/) · [GitHub repository](https://github.com/moto23/Devdynamics-Platform)
 
 DevDynamics is an Angular 21 engineering analytics workspace for repositories, commit activity, pull requests, contributors, search, and system health. Java 21 and Spring Boot serve the REST APIs, Flyway manages the independent Neon PostgreSQL database, and GitHub ingestion checkpoints each completed page. PostgreSQL is the default search engine. Elasticsearch and the Prometheus/Grafana stack are optional.
 
@@ -117,11 +117,15 @@ After ingestion or repository changes, the app rebuilds the derived index in bat
 - A fresh PowerShell process reused the saved credentials and passed the full Neon and Chrome smoke suites. The browser checked navigation, analytics filters, search pagination, authentication boundaries, and 390, 768, and 1440px layouts.
 - Anonymous GitHub ingestion of `yii2-extensions/template` stored 6 unique commits and 7 unique pull requests. The incremental run processed 0 new records. Rewinding the checkpoints reprocessed 6 commits and 7 pull requests, with stored counts still 6 and 7. The public demo excluded those records. The temporary registry entry was removed.
 - The production-equivalent JAR served Angular and the REST APIs together using a dynamically selected `PORT`. Chrome verified direct route refresh and the demo workspace against live Neon. All 21 Maven tests passed.
-- The Docker image, Render deployment, and optional external Elasticsearch and monitoring services still need a hosted verification run.
+- Render built and deployed the Docker image on Free compute. The live demo passed health, repository, commit, PR and contributor analytics, filtered PostgreSQL search, cursor and page navigation, and direct route refresh in Chrome.
+- Live authorization checks rejected anonymous mutations, synchronization, reindexing, and metrics requests. The independent production key authenticated server-side requests. A scan of the deployed Angular assets and sampled public responses found no matching credential values. Public endpoints served only demo fixtures. The hosted check did not load a private GitHub repository.
+- External Elasticsearch, Grafana, and EC2 execution remain unverified. Flyway validated all three migrations on hosted Neon PostgreSQL 18 and reported a compatibility warning for that PostgreSQL version.
 
 ## Render deployment
 
 [render.yaml](render.yaml) describes one free Docker web service in Singapore with automatic deploys from `main`. The image builds Angular and Maven separately and runs Java 21 with a container-aware heap limit. Spring Boot binds to Render’s `PORT` and serves Angular and REST on one origin. Render checks `/actuator/health`. [Render Docker deployment](https://render.com/docs/docker) · [Render port binding](https://render.com/docs/web-services#port-binding)
+
+The live deployment uses one Free instance, the Starter build pipeline on a Hobby workspace without a payment method, and the independent Neon Free project. Preview instances and additional infrastructure are disabled. [Live health endpoint](https://devdynamics-platform.onrender.com/actuator/health)
 
 | Variable | Configuration |
 | --- | --- |
@@ -133,7 +137,7 @@ After ingestion or repository changes, the app rebuilds the derived index in bat
 | `DEVDYNAMICS_METRICS_KEY` | Optional. Separate credential for metric scrapers. |
 | `DEVDYNAMICS_SEARCH_ENABLED` | Defaults to `false` in the Blueprint. For Elasticsearch, set `SPRING_ELASTICSEARCH_URIS` and any required `SPRING_ELASTICSEARCH_USERNAME`, `SPRING_ELASTICSEARCH_PASSWORD`, and `DEVDYNAMICS_SEARCH_INDEX`. |
 
-Use the independent Platform repository and a Hobby workspace without a payment method. To keep credentials out of Docker build arguments, attach four Render Secret Files named `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and `DEVDYNAMICS_ADMIN_KEY`. Each file contains only its corresponding value. The deployment sets `SPRING_CONFIG_IMPORT=configtree:/etc/secrets/` so Spring reads them at runtime. Keep optional credentials in server-side secret files if enabled. After health reports `UP`, initialize the fixture through authenticated `POST /api/v1/demo`. Free instances can take about a minute to wake after idling. [Render Docker secrets](https://render.com/docs/docker-secrets) · [Render Free limits](https://render.com/docs/free)
+Use the independent Platform repository and a Hobby workspace without a payment method. To keep credentials out of Docker build arguments, attach four Render Secret Files named `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and `DEVDYNAMICS_ADMIN_KEY`. Each file contains only its corresponding value. The deployment sets `SPRING_CONFIG_IMPORT=configtree:/etc/secrets/` so Spring reads them at runtime. Keep optional credentials in server-side secret files if enabled. After health reports `UP`, initialize the fixture through authenticated `POST /api/v1/demo`. The live demo is already seeded. Free instances sleep after 15 minutes of inactivity. The first request after idle may take more than a minute. [Render Docker secrets](https://render.com/docs/docker-secrets) · [Render Free limits](https://render.com/docs/free)
 
 ## Optional Docker Compose services
 
