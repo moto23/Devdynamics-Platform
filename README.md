@@ -1,10 +1,38 @@
 # DevDynamics Platform
 
-[Live demo](https://devdynamics-platform.onrender.com/) · [GitHub repository](https://github.com/moto23/Devdynamics-Platform)
+**[Open the live demo](https://devdynamics-platform.onrender.com/)** · [API documentation](#repository-api) · [Interview notes](docs/interview-notes.md)
 
-DevDynamics is an Angular 21 engineering analytics workspace for repositories, commit activity, pull requests, contributors, search, and system health. Java 21 and Spring Boot serve the REST APIs, Flyway manages the independent Neon PostgreSQL database, and GitHub ingestion checkpoints each completed page. PostgreSQL is the default search engine. Elasticsearch and the Prometheus/Grafana stack are optional.
+DevDynamics turns GitHub activity into repository, commit, pull request, and contributor analytics. The public demo is read-only and uses labeled sample data.
 
-[Desktop overview](docs/stage4/overview-1440.png) · [Tablet](docs/stage4/overview-768.png) · [Mobile](docs/stage4/overview-390.png) · [Search](docs/stage4/search-1440.png)
+[![DevDynamics engineering overview with demo repository metrics, activity timeline and contribution heatmap](docs/stage4/overview-1440.png)](docs/stage4/overview-1440.png)
+
+[Search results screenshot](docs/stage4/search-1440.png) · [Tablet screenshot](docs/stage4/overview-768.png) · [Mobile screenshot](docs/stage4/overview-390.png)
+
+## Features
+
+- Filter commit trends, PR merge times, and contributor activity by repository and time range.
+- Search commit messages and PR titles with filters and pagination. Results identify the serving engine.
+- Register repositories and queue resumable GitHub syncs through the authenticated operator workspace.
+- Inspect public service health and protected HTTP, JVM, and ingestion metrics.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Angular 21 browser"] -->|HTTPS| App["Spring Boot REST + Angular assets<br/>One Render Docker service"]
+    App -->|Verified TLS| DB[("Neon PostgreSQL<br/>Data, analytics, sync queue, search")]
+    App -->|Resumable REST ingestion| GH["GitHub API"]
+    App -.->|Optional search index| ES["Elasticsearch"]
+    Metrics["Optional Prometheus + Grafana"] -.->|Protected scrape| App
+```
+
+The frontend uses Angular 21 and TypeScript. The backend uses Java 21, Spring Boot 3.5, Spring Data JPA, JDBC, and Flyway. Docker packages both layers into one service. PostgreSQL is authoritative and serves search in the hosted demo. Micrometer produces Prometheus metrics, with an optional Grafana dashboard.
+
+## Verified results
+
+- **21 Maven regression tests passed.** Chrome smoke tests covered desktop, tablet, and mobile layouts.
+- A live GitHub sync stored **6 unique commits and 7 unique pull requests**. An unchanged incremental sync processed zero records, and checkpoint replay left both stored counts unchanged.
+- The hosted Docker release passed health, demo analytics, PostgreSQL search and pagination, direct route refresh, and authentication checks. [Detailed verification](#verification)
 
 ## Build and test in PowerShell
 
