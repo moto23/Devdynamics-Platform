@@ -58,13 +58,18 @@ class SyncStore {
     }
 
     void enqueueDue() {
-        jdbc.sql(ENQUEUE + """
+        jdbc.sql("WITH queued AS (" + ENQUEUE + """
                   AND r.sync_interval_minutes IS NOT NULL
                   AND NOT EXISTS (
                     SELECT 1 FROM sync_runs s WHERE s.repository_id = r.id AND
                       (s.completed_at IS NULL OR s.completed_at > now() - r.sync_interval_minutes * interval '1 minute')
                   )
-                """ + DEDUPLICATE).param("trigger", "scheduled").param("backfill", false).update();
+                """ + DEDUPLICATE + """
+                RETURNING repository_id
+                )
+                INSERT INTO operator_audit_events (actor, action, outcome, repository_id)
+                SELECT 'SYSTEM', 'SYNC', 'SUCCEEDED', repository_id FROM queued
+                """).param("trigger", "scheduled").param("backfill", false).update();
     }
 
     Policy policy(long id) {
@@ -90,6 +95,19 @@ class SyncStore {
                     publication_epoch = publication_epoch + 1, public_verified_at = NULL, public_retry_at = NULL
                 WHERE id = :id AND publication_approved IS DISTINCT FROM :approved
                 """).param("id", id).param("approved", approved).update();
+    }
+
+    void revokeObservedPublication(long id) {
+        jdbc.sql("""
+                WITH revoked AS (
+                    UPDATE tracked_repositories SET publication_approved = false,
+                        publication_epoch = publication_epoch + 1, public_verified_at = NULL, public_retry_at = NULL
+                    WHERE id = :id AND publication_approved
+                    RETURNING id
+                )
+                INSERT INTO operator_audit_events (actor, action, outcome, repository_id)
+                SELECT 'SYSTEM', 'PUBLICATION_REVOCATION', 'SUCCEEDED', id FROM revoked
+                """).param("id", id).update();
     }
 
     void changePause(long id, boolean paused) {

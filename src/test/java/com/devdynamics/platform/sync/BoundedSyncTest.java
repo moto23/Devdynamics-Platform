@@ -85,7 +85,7 @@ class BoundedSyncTest {
         worker.refreshPublication();
         verify(store).verifyPublication(23, 7);
         worker.refreshPublication();
-        verify(store).publication(23, false);
+        verify(store).revokeObservedPublication(23);
         verify(github, never()).metadata("owner/project", false);
     }
 

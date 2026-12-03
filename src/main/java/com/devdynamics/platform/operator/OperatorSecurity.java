@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseCookie;
@@ -24,6 +25,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -97,7 +99,13 @@ class OperatorSecurity {
                         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED)))
                 .formLogin(form -> form.loginPage("/operator").loginProcessingUrl("/operator/login")
                         .successHandler((request, response, authentication) -> {
-                            record(OperatorAudit.Action.SIGN_IN, OperatorAudit.Outcome.SUCCEEDED);
+                            try {
+                                record(OperatorAudit.Action.SIGN_IN, OperatorAudit.Outcome.SUCCEEDED);
+                            } catch (DataAccessException unavailable) {
+                                new SecurityContextLogoutHandler().logout(request, response, authentication);
+                                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                                return;
+                            }
                             var session = request.getSession();
                             session.setAttribute(LOGIN_TIME, Instant.now());
                             session.setMaxInactiveInterval(IDLE_SECONDS);

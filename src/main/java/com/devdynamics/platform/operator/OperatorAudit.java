@@ -85,6 +85,12 @@ class MutationAuditConfig implements WebMvcConfigurer {
                             ? map : Map.of();
                     Object value = variables.containsKey("id") ? variables.get("id") : variables.get("repositoryId");
                     Long repositoryId = value == null ? null : Long.valueOf(value.toString());
+                    if (action == OperatorAudit.Action.REGISTER) {
+                        String location = response.getHeader("Location");
+                        if (location != null && location.startsWith(prefix + "/")) {
+                            repositoryId = Long.valueOf(location.substring(prefix.length() + 1));
+                        }
+                    }
                     var actor = browser ? OperatorAudit.Actor.OPERATOR : OperatorAudit.Actor.MACHINE;
                     audit.record(actor, action, OperatorAudit.Outcome.SUCCEEDED, repositoryId);
                 }

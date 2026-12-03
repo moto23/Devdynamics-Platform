@@ -108,7 +108,7 @@ class RepositorySync {
                 }
             } catch (GitHubClient.Failure failure) {
                 if (failure.accessLost) {
-                    store.publication(check.id(), false);
+                    store.revokeObservedPublication(check.id());
                 } else {
                     boolean limited = failure.retryAt != null;
                     store.publicationRetry(check.id(), limited ? failure.retryAt : Instant.now().plusSeconds(120),
@@ -193,7 +193,7 @@ class RepositorySync {
             }
         } catch (GitHubClient.Failure failure) {
             if (bounded && failure.accessLost) {
-                store.publication(job.repositoryId(), false);
+                store.revokeObservedPublication(job.repositoryId());
             }
             if (failure.retryAt != null) {
                 store.pause(job, "RATE_LIMITED", failure.getMessage(), failure.retryAt, true);

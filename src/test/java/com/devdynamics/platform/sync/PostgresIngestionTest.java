@@ -89,15 +89,32 @@ class PostgresIngestionTest {
             store.changePause(id, false);
             assertEquals(next.id(), transaction.execute(status -> store.next().orElseThrow().id()).longValue());
 
-            store.publication(id, false);
+            store.revokeObservedPublication(id);
             assertEquals(0, publicRepositories(jdbc));
             assertTrue(store.status(id, false).orElseThrow().nextEligibleSyncAt() == null);
+            assertEquals(1, jdbc.sql("""
+                    SELECT count(*) FROM operator_audit_events
+                    WHERE action = 'PUBLICATION_REVOCATION' AND actor = 'SYSTEM' AND repository_id = :id
+                    """).param("id", id).query(Integer.class).single());
             store.publication(id, true);
             store.verifyPublication(id, 3);
             assertEquals(0, jdbc.sql("""
                     SELECT count(*) FROM commits c JOIN public_github_repositories r
                       ON r.id = c.repository_id AND r.publication_epoch = c.publication_epoch
                     """).query(Integer.class).single());
+
+            long scheduled = repository(jdbc, "github", "owner/scheduled");
+            jdbc.sql("UPDATE tracked_repositories SET sync_interval_minutes = 5 WHERE id = :id")
+                    .param("id", scheduled).update();
+            assertTrue(store.status(scheduled, true).orElseThrow().nextEligibleSyncAt() != null);
+            store.enqueueDue();
+            store.enqueueDue();
+            assertEquals(1, jdbc.sql("SELECT count(*) FROM sync_runs WHERE repository_id = :id")
+                    .param("id", scheduled).query(Integer.class).single());
+            assertEquals(1, jdbc.sql("""
+                    SELECT count(*) FROM operator_audit_events
+                    WHERE actor = 'SYSTEM' AND action = 'SYNC' AND repository_id = :id
+                    """).param("id", scheduled).query(Integer.class).single());
         } finally {
             jdbc.sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
         }

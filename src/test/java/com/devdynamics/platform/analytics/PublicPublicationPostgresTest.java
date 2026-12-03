@@ -1,0 +1,80 @@
+package com.devdynamics.platform.analytics;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+@EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_TEST_JDBC_URL",
+        matches = "jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/[a-zA-Z0-9_]+")
+class PublicPublicationPostgresTest {
+    @Test
+    void allPublicProjectionsRequireCurrentVerificationAndRowProvenance() {
+        String schema = "devdynamics_public_" + UUID.randomUUID().toString().replace("-", "");
+        var dataSource = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
+                System.getenv("DEVDYNAMICS_TEST_DB_USER"), System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
+        var jdbc = JdbcClient.create(dataSource);
+        var controller = new PublicGitHubController(new AnalyticsQueries(jdbc), jdbc);
+        try {
+            Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
+            long allowed = repository(jdbc, "owner/visible", "github", false, 0);
+            long privateRepo = repository(jdbc, "owner/private", "github", true, 0);
+            long stale = repository(jdbc, "owner/stale", "github", false, 31);
+            long demo = repository(jdbc, "demo/fixture", "demo", false, 0);
+            commit(jdbc, allowed, "abc111", 2);
+            commit(jdbc, allowed, "abc222", 1);
+            commit(jdbc, privateRepo, "abc333", 2);
+            commit(jdbc, stale, "abc444", 2);
+            commit(jdbc, demo, "abc555", 2);
+            jdbc.sql("""
+                    INSERT INTO pull_requests (repository_id, external_id, number, title, state,
+                        created_at, updated_at, merged_at, publication_epoch)
+                    VALUES (:id, '100', 7, 'Fixture title', 'closed',
+                        now() - interval '1 hour', now() - interval '30 minutes', now() - interval '30 minutes', 2)
+                    """).param("id", allowed).update();
+            Instant end = Instant.now().plusSeconds(5);
+            assertEquals(1, controller.summary(null, null, end).totalCommits());
+            assertEquals(1, controller.summary(null, null, end).totalPullRequests());
+            assertEquals(1, controller.commits(null, null, end).getFirst().commits());
+            assertEquals(1, controller.pulls(null, null, end).getFirst().mergedCount());
+            assertEquals("owner/visible", controller.repositories(0, 25).getFirst().fullName());
+            assertEquals(1, controller.repositories(0, 25).size());
+            assertEquals("abc111", controller.search("abc", "owner/visible", 0, 25).getFirst().reference());
+            assertEquals("https://github.com/owner/visible/pull/7",
+                    controller.search("7", "owner/visible", 0, 25).getFirst().url());
+            assertTrue(controller.search("abc", "owner/private", 0, 25).isEmpty());
+
+            jdbc.sql("UPDATE tracked_repositories SET publication_approved = false WHERE id = :id")
+                    .param("id", allowed).update();
+            assertEquals(0, controller.summary(null, null, end).totalCommits());
+            assertTrue(controller.search("7", "owner/visible", 0, 25).isEmpty());
+            assertTrue(controller.repositories(0, 25).isEmpty());
+        } finally {
+            jdbc.sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
+        }
+    }
+
+    private static long repository(JdbcClient jdbc, String name, String provider, boolean privateRepo, int ageMinutes) {
+        return jdbc.sql("""
+                INSERT INTO tracked_repositories (full_name, external_id, provider, private_repository,
+                    publication_approved, publication_epoch, public_verified_at)
+                VALUES (:name, :name, :provider, :private, true, 2, now() - :minutes * interval '1 minute')
+                RETURNING id
+                """).param("name", name).param("provider", provider).param("private", privateRepo)
+                .param("minutes", ageMinutes).query(Long.class).single();
+    }
+
+    private static void commit(JdbcClient jdbc, long id, String sha, long epoch) {
+        jdbc.sql("""
+                INSERT INTO commits (repository_id, sha, author_name, message, committed_at, publication_epoch)
+                VALUES (:id, :sha, 'Fixture name', 'Fixture message', now() - interval '1 minute', :epoch)
+                """).param("id", id).param("sha", sha).param("epoch", epoch).update();
+    }
+}
