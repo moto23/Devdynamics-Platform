@@ -1,7 +1,11 @@
 {
   "name": "devdynamics-frontend",
   "private": true,
-  "scripts": { "build": "ng build", "serve": "node serve.mjs" },
+  "scripts": {
+    "build": "ng build",
+    "build:static": "ng build --configuration static && node prepare-delivery.mjs --configure",
+    "serve": "node serve.mjs"
+  },
   "engines": { "node": ">=24" },
   "dependencies": {
     "@angular/common": "~21.2.0",

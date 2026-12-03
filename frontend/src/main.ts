@@ -7,6 +7,7 @@ import { filter, map } from 'rxjs';
 import { Api } from './api';
 import { Icon } from './icon';
 import { Desk } from './desk';
+import { staticDelivery } from './delivery-mode';
 
 const links = [
   { name: 'Overview', icon: 'overview', path: '' },
@@ -39,8 +40,8 @@ const links = [
         </nav>
         <div class="rail-foot">
           <span class="workspace-mark"><dd-icon [name]="demo() ? 'flask' : 'repositories'" /></span>
-          <div><strong>{{demo() ? 'Demo workspace' : 'GitHub workspace'}}</strong>
-            <small>{{demo() ? 'Read-only sample data' : 'Local operator access'}}</small></div>
+          <div><strong>{{isStatic ? 'Public GitHub analytics' : demo() ? 'Demo workspace' : 'GitHub workspace'}}</strong>
+            <small>{{isStatic ? 'Read-only viewer' : demo() ? 'Read-only sample data' : 'Local operator access'}}</small></div>
         </div>
       </aside>
       <div class="app-body">
@@ -53,7 +54,8 @@ const links = [
           </div>
           <div class="top-actions">
             <a class="quiet global-search" routerLink="/search" [queryParams]="workspace()" aria-label="Search activity"><dd-icon name="search" /><span>Search activity</span></a>
-            @if (api.operator()) {
+            @if (isStatic) { <span class="workspace-label">GitHub analytics</span> }
+            @else if (api?.operator()) {
               <select name="workspace" aria-label="Workspace" [value]="demo() ? 'demo' : 'github'" (change)="changeWorkspace($event)">
                 <option value="demo">Demo workspace</option><option value="github">GitHub workspace</option>
               </select>
@@ -66,13 +68,14 @@ const links = [
   `,
 })
 class App {
-  readonly api = inject(Api);
+  readonly isStatic = staticDelivery;
+  readonly api = staticDelivery ? null : inject(Api);
   private readonly router = inject(Router);
   readonly url = toSignal(this.router.events.pipe(filter(event => event instanceof NavigationEnd),
     map(event => event.urlAfterRedirects)), { initialValue: '/' });
   readonly open = signal(false);
   readonly links = links;
-  demo() { return !this.api.operator() || this.router.parseUrl(this.url()).queryParams['workspace'] !== 'github'; }
+  demo() { return !this.api?.operator() || this.router.parseUrl(this.url()).queryParams['workspace'] !== 'github'; }
   workspace() { return this.demo() ? {} : { workspace: 'github' }; }
   current(path: string) { return path === this.url().split(/[/?#]/)[1]; }
   title() {
@@ -85,11 +88,13 @@ class App {
   }
 }
 
+const staticDesk = () => import('./public-desk').then(module => module.PublicDesk);
 bootstrapApplication(App, {
   providers: [provideHttpClient(), provideRouter([
-    { path: 'operator', loadComponent: () => import('./operator').then(module => module.Operator) },
-    ...links.map(link => ({ path: link.path, component: Desk, data: { screen: link.path || 'overview' } })),
-    { path: 'repositories/:id', component: Desk, data: { screen: 'detail' } },
+    ...(staticDelivery ? [] : [{ path: 'operator', loadComponent: () => import('./operator').then(module => module.Operator) }]),
+    ...links.map(link => ({ path: link.path, ...(staticDelivery ? { loadComponent: staticDesk } : { component: Desk }),
+      data: { screen: link.path || 'overview' } })),
+    { path: 'repositories/:id', ...(staticDelivery ? { loadComponent: staticDesk } : { component: Desk }), data: { screen: 'detail' } },
     { path: '**', redirectTo: '' },
   ])],
 }).catch(console.error);

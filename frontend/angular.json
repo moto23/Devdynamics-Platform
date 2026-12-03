@@ -15,6 +15,12 @@
             "assets": [{ "glob": "**/*", "input": "public" }],
             "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": false },
             "outputHashing": "all"
+          },
+          "configurations": {
+            "static": {
+              "outputPath": "dist/static",
+              "fileReplacements": [{ "replace": "src/delivery-mode.ts", "with": "src/delivery-mode.static.ts" }]
+            }
           }
         }
       }

@@ -11,12 +11,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 
 @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_TEST_JDBC_URL",
         matches = "jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/[a-zA-Z0-9_]+")
 class PublicPublicationPostgresTest {
     @Test
-    void allPublicProjectionsRequireCurrentVerificationAndRowProvenance() {
+    void allPublicProjectionsRequireCurrentVerificationAndRowProvenance() throws Exception {
         String schema = "devdynamics_public_" + UUID.randomUUID().toString().replace("-", "");
         var dataSource = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
                 System.getenv("DEVDYNAMICS_TEST_DB_USER"), System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
@@ -28,6 +34,12 @@ class PublicPublicationPostgresTest {
             long privateRepo = repository(jdbc, "owner/private", "github", true, 0);
             long stale = repository(jdbc, "owner/stale", "github", false, 31);
             long demo = repository(jdbc, "demo/fixture", "demo", false, 0);
+            for (long id : new long[] { allowed, privateRepo, stale, demo }) {
+                jdbc.sql("""
+                        INSERT INTO sync_runs (repository_id, triggered_by, status, phase, completed_at, publication_epoch)
+                        VALUES (:id, 'fixture', 'SUCCEEDED', 'DONE', now(), 2)
+                        """).param("id", id).update();
+            }
             commit(jdbc, allowed, "abc111", 2);
             commit(jdbc, allowed, "abc222", 1);
             commit(jdbc, privateRepo, "abc333", 2);
@@ -51,11 +63,29 @@ class PublicPublicationPostgresTest {
                     controller.search("7", "owner/visible", 0, 25).getFirst().url());
             assertTrue(controller.search("abc", "owner/private", 0, 25).isEmpty());
 
+            var json = JsonMapper.builder().findAndAddModules().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+            var exporter = new PublicSnapshot(jdbc, json);
+            var transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
+            transaction.setReadOnly(true);
+            transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            byte[] encoded = transaction.execute(status -> exporter.export());
+            var snapshot = json.readTree(encoded);
+            assertEquals(1, snapshot.path("repositories").size());
+            assertEquals("owner/visible", snapshot.at("/repositories/0/fullName").asText());
+            assertEquals(1, snapshot.at("/repositories/0/totals/commits").asLong());
+            assertEquals(1, snapshot.at("/repositories/0/totals/mergedPullRequests").asLong());
+            assertEquals(0.5, snapshot.at("/repositories/0/totals/medianCycleHours").asDouble());
+            assertEquals(1, snapshot.at("/repositories/0/days/0/commits").asLong());
+            assertTrue(!snapshot.toString().contains("Fixture title") && !snapshot.toString().contains("Fixture name"));
+            assertTrue(Instant.parse(snapshot.path("expiresAt").asText()).isBefore(Instant.now().plusSeconds(1801)));
+
             jdbc.sql("UPDATE tracked_repositories SET publication_approved = false WHERE id = :id")
                     .param("id", allowed).update();
             assertEquals(0, controller.summary(null, null, end).totalCommits());
             assertTrue(controller.search("7", "owner/visible", 0, 25).isEmpty());
             assertTrue(controller.repositories(0, 25).isEmpty());
+            byte[] withdrawn = transaction.execute(status -> exporter.export());
+            assertEquals(0, json.readTree(withdrawn).path("repositories").size());
         } finally {
             jdbc.sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
         }

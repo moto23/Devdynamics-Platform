@@ -1,0 +1,17 @@
+# Optional standalone Blueprint for a later authorized Render Static Site.
+services:
+  - type: web
+    runtime: static
+    name: devdynamics-public-viewer
+    rootDir: frontend
+    buildCommand: npm ci --no-audit --no-fund && npm run build:static
+    staticPublishPath: dist/static/browser
+    autoDeployTrigger: off
+    headers:
+      - path: /delivery/*
+        name: Cache-Control
+        value: no-store
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

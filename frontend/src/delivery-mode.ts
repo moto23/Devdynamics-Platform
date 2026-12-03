@@ -1,0 +1,1 @@
+export const staticDelivery = false;

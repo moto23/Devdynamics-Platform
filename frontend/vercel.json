@@ -1,0 +1,11 @@
+{
+  "buildCommand": "npm run build:static",
+  "outputDirectory": "dist/static/browser",
+  "headers": [
+    { "source": "/delivery/:file", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+  ],
+  "rewrites": [
+    { "source": "/repositories/:id", "destination": "/index.html" },
+    { "source": "/:route(repositories|commits|pulls|contributors|search|system)", "destination": "/index.html" }
+  ]
+}

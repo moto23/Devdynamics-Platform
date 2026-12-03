@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -58,6 +59,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
         "devdynamics.metrics-key=test-only-metrics-key",
         "devdynamics.search.enabled=false",
         "devdynamics.sync.enabled=false",
+        "DEVDYNAMICS_PUBLIC_ORIGINS=https://viewer.example.test",
         "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration",
@@ -93,6 +95,22 @@ class RepositoryApiTest {
 
     @MockitoBean
     private OperatorAudit operatorAudit;
+
+    @Test
+    void publicSnapshotCorsIsReadOnlyAndNeverCoversOperatorRoutes() throws Exception {
+        String origin = "https://viewer.example.test";
+        mvc.perform(options("/api/public/snapshot").header("Origin", origin)
+                .header("Access-Control-Request-Method", "GET")).andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", origin))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        mvc.perform(options("/api/public/snapshot").header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")).andExpect(status().isForbidden());
+        mvc.perform(options("/api/public/snapshot").header("Origin", "https://unapproved.example.test")
+                .header("Access-Control-Request-Method", "GET")).andExpect(status().isForbidden());
+        mvc.perform(options("/operator/session").header("Origin", origin)
+                .header("Access-Control-Request-Method", "GET"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
 
     @DynamicPropertySource
     static void testOperator(DynamicPropertyRegistry properties) {

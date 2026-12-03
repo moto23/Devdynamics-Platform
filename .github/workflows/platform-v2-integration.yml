@@ -3,6 +3,12 @@ name: Platform V2 integration
 on:
   push:
     branches: [feature/platform-v2]
+  workflow_dispatch:
+    inputs:
+      snapshot_preview:
+        description: Run the bounded real-data pilot and stage a short-lived snapshot for review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,6 +19,7 @@ concurrency:
 
 jobs:
   disposable-integration:
+    if: github.ref == 'refs/heads/feature/platform-v2'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
@@ -43,7 +50,8 @@ jobs:
           DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
           DEVDYNAMICS_TEST_DB_USER: devdynamics_test
           DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
-          DEVDYNAMICS_RUN_GITHUB_PILOT: ${{ contains(github.event.head_commit.message, '[github pilot]') }}
+          DEVDYNAMICS_RUN_GITHUB_PILOT: ${{ inputs.snapshot_preview || contains(github.event.head_commit.message, '[github pilot]') }}
+          DEVDYNAMICS_SNAPSHOT_OUTPUT: target/public-snapshot.json
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -54,3 +62,18 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          npm run build:static
+          node --test snapshot-contract.test.mjs
+          node verify-static.mjs
+      - name: Stage and validate snapshot preview
+        if: inputs.snapshot_preview || contains(github.event.head_commit.message, '[github pilot]')
+        working-directory: frontend
+        run: node prepare-delivery.mjs --snapshot ../target/public-snapshot.json
+      - name: Publish isolated review artifact
+        if: inputs.snapshot_preview || contains(github.event.head_commit.message, '[github pilot]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdynamics-snapshot-preview
+          path: frontend/dist/static/browser/delivery/
+          if-no-files-found: error
+          retention-days: 1
