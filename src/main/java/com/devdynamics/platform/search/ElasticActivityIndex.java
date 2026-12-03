@@ -16,6 +16,7 @@ import org.elasticsearch.client.RestClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -51,10 +52,16 @@ class ElasticActivityIndex {
     private final SearchStore postgres;
     private final SearchRevision revision;
     private final String alias;
+    private final SearchTelemetry telemetry;
     private final ReentrantLock rebuildLock = new ReentrantLock();
 
+    ElasticActivityIndex(RestClient client, ObjectMapper json, SearchStore postgres, SearchRevision revision, String alias) {
+        this(client, json, postgres, revision, alias, null);
+    }
+
+    @Autowired
     ElasticActivityIndex(RestClient client, ObjectMapper json, SearchStore postgres, SearchRevision revision,
-            @Value("${devdynamics.search.index}") String alias) {
+            @Value("${devdynamics.search.index}") String alias, SearchTelemetry telemetry) {
         if (!alias.matches("[a-z][a-z0-9-]{0,79}")) {
             throw new IllegalArgumentException("DEVDYNAMICS_SEARCH_INDEX must use lowercase letters, digits or hyphens.");
         }
@@ -63,6 +70,7 @@ class ElasticActivityIndex {
         this.postgres = postgres;
         this.revision = revision;
         this.alias = alias;
+        this.telemetry = telemetry;
     }
 
     Optional<List<Document>> search(Filter filter, int offset, int limit) throws IOException {
@@ -115,12 +123,15 @@ class ElasticActivityIndex {
     @Scheduled(fixedDelayString = "${devdynamics.search.refresh-ms:60000}")
     void refreshIfNeeded() {
         try {
-            if (matchingIndex(revision.current()).isEmpty()) {
+            boolean current = matchingIndex(revision.current()).isPresent();
+            if (telemetry != null) telemetry.observed(true, current);
+            if (!current) {
                 reindex();
             }
         } catch (ResponseStatusException concurrentChanges) {
             // The next scheduled check can retry a busy or stale rebuild.
         } catch (IOException unavailable) {
+            if (telemetry != null) telemetry.observed(false, false);
             log.warn("Elasticsearch refresh unavailable. PostgreSQL search remains available.");
         }
     }
@@ -167,6 +178,7 @@ class ElasticActivityIndex {
             if (!result.path("acknowledged").asBoolean() || result.path("errors").asBoolean()) {
                 throw new IOException("Elasticsearch did not acknowledge the index swap.");
             }
+            if (telemetry != null) telemetry.rebuilt();
             return new ReindexResult(count, source.revision());
         } finally {
             try {

@@ -1,0 +1,11 @@
+route:
+  receiver: isolated-webhook
+  group_by: [alertname, instance]
+  group_wait: 1s
+  group_interval: 5s
+  repeat_interval: 4h
+receivers:
+  - name: isolated-webhook
+    webhook_configs:
+      - url: http://alert-receiver:9095/alerts
+        send_resolved: true

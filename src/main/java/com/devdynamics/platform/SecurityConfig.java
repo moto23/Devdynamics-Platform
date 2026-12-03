@@ -29,7 +29,7 @@ class SecurityConfig {
     private static final String[] PUBLIC_DATA = {"/api/public/repositories", "/api/public/search",
             "/api/public/snapshot", "/api/public/analytics/summary", "/api/public/analytics/commit-trends",
             "/api/public/analytics/pr-cycle-time", "/api/public/analytics/atlas", "/api/public/analytics/constellation",
-            "/api/public/analytics/pr-intelligence", "/api/public/analytics/coverage"};
+            "/api/public/analytics/pr-intelligence", "/api/public/analytics/coverage", "/api/public/operations"};
     private static final String[] PUBLIC_UI = { WorkspacePage.ROOT, WorkspacePage.REPOSITORIES, WorkspacePage.REPOSITORY,
             WorkspacePage.COMMITS, WorkspacePage.PULLS, WorkspacePage.CONTRIBUTORS, WorkspacePage.SEARCH,
             WorkspacePage.SYSTEM, "/index.html", "/workspace.json", "/*.js", "/*.css", "/media/*.woff2", "/favicon.ico",
@@ -72,6 +72,7 @@ class SecurityConfig {
                                 new AuthorizationDecision(matches(expectedKey, context.getRequest().getHeader("X-Admin-Key"))
                                     || matches(expectedMetricsKey, context.getRequest().getHeader("X-Metrics-Key"))))
                         .requestMatchers("/api/v1/repositories", "/api/v1/repositories/**", "/api/v1/analytics/**",
+                                "/api/v1/operations", "/api/v1/operations/publication",
                                 "/api/v1/demo", "/api/v1/search", "/api/v1/search/**").access((auth, context) ->
                                 new AuthorizationDecision(matches(expectedKey, context.getRequest().getHeader("X-Admin-Key"))))
                         .anyRequest().denyAll())

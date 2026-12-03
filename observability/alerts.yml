@@ -1,0 +1,31 @@
+groups:
+  - name: devdynamics-operations
+    rules:
+      - alert: RepeatedIngestionFailures
+        expr: devdynamics_sync_recent_terminal_failures{job="devdynamics"} >= 3
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: At least three terminal ingestion failures in five minutes
+      - alert: SearchDegraded
+        expr: (devdynamics_search_current{job="devdynamics"} == 0) and on (job, instance) (devdynamics_search_enabled{job="devdynamics"} == 1)
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Configured Elasticsearch is unavailable or has a stale index
+      - alert: SnapshotPublicationUnhealthy
+        expr: (devdynamics_publication_overdue{job="devdynamics"} == 1) or (devdynamics_publication_failure{job="devdynamics"} == 1)
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: Expected publication is overdue or reported a failure
+      - alert: ApplicationTargetUnavailable
+        expr: up{job="devdynamics",availability="continuous"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: A continuous DevDynamics target is unreachable

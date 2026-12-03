@@ -21,7 +21,7 @@ jobs:
   disposable-integration:
     if: github.ref == 'refs/heads/feature/platform-v2'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     services:
       postgres:
         image: postgres:17
@@ -71,6 +71,22 @@ jobs:
           DEVDYNAMICS_SCALE_MODE: ${{ contains(github.event.head_commit.message, '[github scale]') && 'expansion' || '' }}
           DEVDYNAMICS_QUERY_BENCHMARK: ${{ contains(github.event.head_commit.message, '[query bench]') }}
           DEVDYNAMICS_SEARCH_INTEGRATION: ${{ contains(github.event.head_commit.message, '[search integration]') }}
+          DEVDYNAMICS_RELIABILITY: ${{ contains(github.event.head_commit.message, '[observability]') }}
+      - name: Verify the isolated monitoring stack and alert delivery
+        if: contains(github.event.head_commit.message, '[observability]')
+        run: python3 observability/verify-stack.py
+        env:
+          OBS_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+      - name: Retain sanitized monitoring and reliability evidence
+        if: always() && contains(github.event.head_commit.message, '[observability]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase3c-operational-evidence
+          path: |
+            target/ingestion-reliability.json
+            target/monitoring-verification.json
+          if-no-files-found: warn
+          retention-days: 1
       - name: Retain query benchmark
         if: contains(github.event.head_commit.message, '[query bench]')
         uses: actions/upload-artifact@v4
@@ -83,13 +99,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: actions/setup-node@v4
-        if: "!contains(github.event.head_commit.message, '[github scale]') && !contains(github.event.head_commit.message, '[query bench]')"
+        if: "!contains(github.event.head_commit.message, '[github scale]') && !contains(github.event.head_commit.message, '[query bench]') && !contains(github.event.head_commit.message, '[observability]')"
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Build Angular
-        if: "!contains(github.event.head_commit.message, '[github scale]') && !contains(github.event.head_commit.message, '[query bench]')"
+        if: "!contains(github.event.head_commit.message, '[github scale]') && !contains(github.event.head_commit.message, '[query bench]') && !contains(github.event.head_commit.message, '[observability]')"
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund

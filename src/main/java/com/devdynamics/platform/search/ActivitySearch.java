@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,10 +20,17 @@ class ActivitySearch {
     private static final int MAX_WINDOW = 10_000;
     private final SearchStore postgres;
     private final ObjectProvider<ElasticActivityIndex> index;
+    private final SearchTelemetry telemetry;
 
     ActivitySearch(SearchStore postgres, ObjectProvider<ElasticActivityIndex> index) {
+        this(postgres, index, null);
+    }
+
+    @Autowired
+    ActivitySearch(SearchStore postgres, ObjectProvider<ElasticActivityIndex> index, SearchTelemetry telemetry) {
         this.postgres = postgres;
         this.index = index;
+        this.telemetry = telemetry;
     }
 
     SearchPage search(String q, String repository, String contributor, String type, boolean demo, int page, int size) {
@@ -51,9 +59,12 @@ class ActivitySearch {
             try {
                 var results = elastic.search(filter, (int) offset, limit);
                 if (results.isPresent()) {
+                    if (telemetry != null) telemetry.observed(true, true);
                     return page(results.get(), page, size, "elasticsearch");
                 }
+                if (telemetry != null) telemetry.fallback(false);
             } catch (IOException unavailable) {
+                if (telemetry != null) telemetry.fallback(true);
                 // The relational data is available even when search infrastructure is down.
             }
         }

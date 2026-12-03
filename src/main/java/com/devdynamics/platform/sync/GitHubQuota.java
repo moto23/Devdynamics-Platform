@@ -6,13 +6,31 @@ import java.time.OffsetDateTime;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 
 @Component
 class GitHubQuota {
     private final JdbcClient jdbc;
+    private final Counter anonymous;
+    private final Counter authenticated;
 
     GitHubQuota(JdbcClient jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    GitHubQuota(JdbcClient jdbc, MeterRegistry registry) {
         this.jdbc = jdbc;
+        anonymous = registry == null ? null : registry.counter("devdynamics.github.requests", "scope", "anonymous");
+        authenticated = registry == null ? null : registry.counter("devdynamics.github.requests", "scope", "authenticated");
+    }
+
+    void sent(boolean withCredential) {
+        Counter count = withCredential ? authenticated : anonymous;
+        if (count != null) count.increment();
     }
 
     // All production callers hold the worker advisory lock for the entire step.

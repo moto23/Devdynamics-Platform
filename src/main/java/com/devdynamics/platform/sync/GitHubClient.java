@@ -206,7 +206,10 @@ class GitHubClient {
                                            boolean visibility) {
         trusted(uri);
         boolean authenticated = !publicOnly && !token.isBlank();
-        if (quota != null) quota.reserve(authenticated, visibility);
+        if (quota != null) {
+            quota.reserve(authenticated, visibility);
+            quota.sent(authenticated);
+        }
         try {
             var response = client.get().uri(uri).headers(headers -> {
                 if (authenticated) {

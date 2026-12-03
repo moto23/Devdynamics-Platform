@@ -116,7 +116,7 @@ class SyncStore {
     }
 
     void changePause(long id, boolean paused) {
-        jdbc.sql("""
+        int changed = jdbc.sql("""
                 UPDATE sync_runs SET status = :status, truncated = :paused,
                     retry_at = CASE WHEN :paused THEN retry_at ELSE greatest(now(), retry_at) END,
                     slice_started_at = CASE WHEN :paused THEN slice_started_at END,
@@ -126,6 +126,7 @@ class SyncStore {
                     attempts = CASE WHEN :paused THEN attempts ELSE 0 END, recent_worker = NULL, error = NULL
                 WHERE repository_id = :id AND completed_at IS NULL AND (status = 'PAUSED') <> :paused
                 """).param("id", id).param("status", paused ? "PAUSED" : "QUEUED").param("paused", paused).update();
+        if (changed > 0) metrics.transition(paused ? "paused" : "resumed");
     }
 
     Optional<RunView> latest(long repositoryId) {
@@ -267,6 +268,7 @@ class SyncStore {
                 WHERE id = :id
                 """)
                 .param("retry", timestamp(retryAt)).param("id", job.id()).update();
+        metrics.transition("rate_limited");
     }
 
     void recentWorker(Job job, UUID worker) {
@@ -289,6 +291,7 @@ class SyncStore {
     void budgetPause(Job job) {
         jdbc.sql("UPDATE sync_runs SET status = 'PAUSED', truncated = true, error = 'Slice budget reached.' WHERE id = :id")
                 .param("id", job.id()).update();
+        metrics.transition("paused");
     }
 
     void metadata(long repositoryId, Metadata metadata) {
@@ -349,7 +352,10 @@ class SyncStore {
         }
         if (counts.commits() != 0 || counts.pulls() != 0) {
             metrics.pageCommitted(counts.commits(), counts.pulls());
+            metrics.dispositions(counts);
         }
+        if (done && job.recent()) metrics.transition(partial ? "partial" : "provisional");
+        if (!done && rateLimit != null) metrics.transition("rate_limited");
         if (done && !job.recent()) {
             metrics.runCompleted(true, durationMs(job.id()));
         }
@@ -371,6 +377,12 @@ class SyncStore {
                 .param("limited", rateLimited).update();
         if ("FAILED".equals(status)) {
             metrics.runCompleted(false, durationMs(job.id()));
+        }
+        switch (status) {
+            case "RATE_LIMITED" -> metrics.transition("rate_limited");
+            case "RETRYING" -> metrics.transition("retrying");
+            case "PAUSED" -> metrics.transition("paused");
+            default -> { }
         }
     }
 

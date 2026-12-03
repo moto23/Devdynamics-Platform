@@ -2,7 +2,7 @@
   "uid": "devdynamics-backend",
   "title": "DevDynamics Backend",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": false,
   "refresh": "30s",
   "time": {"from": "now-1h", "to": "now"},
@@ -75,6 +75,78 @@
           "expr": "(sum(rate(devdynamics_sync_runs_total{job=\"devdynamics\",outcome=\"success\"}[$__rate_interval])) / sum(rate(devdynamics_sync_runs_total{job=\"devdynamics\"}[$__rate_interval]))) and (sum(rate(devdynamics_sync_runs_total{job=\"devdynamics\"}[$__rate_interval])) > 0)",
           "legendFormat": "Successful / terminal runs"
         }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Ingestion queue and run transitions",
+      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "devdynamics-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "devdynamics_sync_queue_depth{job=\"devdynamics\"}", "legendFormat": "Pending runs"},
+        {"refId": "B", "expr": "devdynamics_sync_queue_paused{job=\"devdynamics\"}", "legendFormat": "Paused or rate limited"},
+        {"refId": "C", "expr": "increase(devdynamics_sync_transitions_total{job=\"devdynamics\"}[$__rate_interval])", "legendFormat": "{{outcome}}"}
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Search health and fallback",
+      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "devdynamics-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "devdynamics_search_available{job=\"devdynamics\"} and on(instance) (devdynamics_search_enabled{job=\"devdynamics\"} == 1)", "legendFormat": "Elasticsearch reachable"},
+        {"refId": "B", "expr": "devdynamics_search_current{job=\"devdynamics\"} and on(instance) (devdynamics_search_enabled{job=\"devdynamics\"} == 1)", "legendFormat": "Index current"},
+        {"refId": "C", "expr": "increase(devdynamics_search_fallback_total{job=\"devdynamics\"}[$__rate_interval])", "legendFormat": "Fallback ({{reason}})"}
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Publication freshness",
+      "gridPos": {"x": 0, "y": 32, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "devdynamics-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "devdynamics_publication_overdue{job=\"devdynamics\"}", "legendFormat": "Overdue"},
+        {"refId": "B", "expr": "devdynamics_publication_failure{job=\"devdynamics\"}", "legendFormat": "Reported failure"},
+        {"refId": "C", "expr": "devdynamics_publication_expected{job=\"devdynamics\"}", "legendFormat": "Publication expected"}
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "PostgreSQL pool connections",
+      "gridPos": {"x": 12, "y": 32, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "devdynamics-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "hikaricp_connections_active{job=\"devdynamics\"}", "legendFormat": "Active"},
+        {"refId": "B", "expr": "hikaricp_connections_pending{job=\"devdynamics\"}", "legendFormat": "Pending"},
+        {"refId": "C", "expr": "hikaricp_connections_max{job=\"devdynamics\"}", "legendFormat": "Maximum"}
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Checkpoint and queue age",
+      "gridPos": {"x": 0, "y": 40, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "devdynamics-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [
+        {"refId": "A", "expr": "time() - devdynamics_sync_authoritative_timestamp_seconds{job=\"devdynamics\"}", "legendFormat": "Completed PR watermark age"},
+        {"refId": "B", "expr": "time() - devdynamics_sync_provisional_timestamp_seconds{job=\"devdynamics\"}", "legendFormat": "Provisional PR watermark age"},
+        {"refId": "C", "expr": "devdynamics_sync_queue_oldest_seconds{job=\"devdynamics\"}", "legendFormat": "Oldest unfinished run"}
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "GitHub requests and quota",
+      "gridPos": {"x": 12, "y": 40, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "devdynamics-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "increase(devdynamics_github_requests_total{job=\"devdynamics\"}[$__rate_interval])", "legendFormat": "Requests ({{scope}})"},
+        {"refId": "B", "expr": "devdynamics_github_quota_remaining{job=\"devdynamics\"}", "legendFormat": "Remaining ({{scope}})"}
       ]
     }
   ]
