@@ -198,13 +198,19 @@ class ElasticActivityIndex {
             var marker = send("GET", "/" + alias + "/_doc/" + MARKER, null);
             var source = marker.path("_source");
             String index = marker.path("_index").asText();
-            if (owned(index) && state.sourceId().equals(source.path("sourceId").asText())
-                    && state.revision() == source.path("revision").asLong(-1)) {
+            long indexedRevision = source.path("revision").asLong(-1);
+            boolean sameSource = owned(index) && state.sourceId().equals(source.path("sourceId").asText());
+            if (telemetry != null) {
+                telemetry.revisionLag(sameSource && indexedRevision >= 0 && indexedRevision <= state.revision()
+                        ? state.revision() - indexedRevision : null);
+            }
+            if (sameSource && state.revision() == indexedRevision) {
                 return Optional.of(index);
             }
             return Optional.empty();
         } catch (ResponseException missing) {
             if (missing.getResponse().getStatusLine().getStatusCode() == 404) {
+                if (telemetry != null) telemetry.revisionLag(null);
                 return Optional.empty();
             }
             throw missing;

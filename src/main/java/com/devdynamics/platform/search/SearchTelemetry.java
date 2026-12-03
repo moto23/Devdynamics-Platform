@@ -17,6 +17,7 @@ public class SearchTelemetry {
     private volatile boolean available;
     private volatile boolean current;
     private volatile double rebuiltAt = Double.NaN;
+    private volatile Long revisionLag;
 
     SearchTelemetry(MeterRegistry meters, @Value("${devdynamics.search.enabled:false}") boolean enabled) {
         this.enabled = enabled;
@@ -26,15 +27,25 @@ public class SearchTelemetry {
         Gauge.builder("devdynamics.search.available", this, self -> self.available ? 1 : 0).register(meters);
         Gauge.builder("devdynamics.search.current", this, self -> self.current ? 1 : 0).register(meters);
         Gauge.builder("devdynamics.search.rebuilt.timestamp.seconds", this, self -> self.rebuiltAt).register(meters);
+        Gauge.builder("devdynamics.search.revision.lag", this, self -> {
+            var lag = self.revisionLag;
+            return lag == null ? Double.NaN : lag.doubleValue();
+        }).register(meters);
     }
 
     void observed(boolean available, boolean current) {
         this.current = current;
         this.available = available;
+        if (!available) revisionLag = null;
+    }
+
+    void revisionLag(Long lag) {
+        revisionLag = lag;
     }
 
     void rebuilt() {
         rebuiltAt = Instant.now().getEpochSecond();
+        revisionLag = 0L;
         observed(true, true);
     }
 
@@ -44,8 +55,9 @@ public class SearchTelemetry {
     }
 
     public Status status() {
-        return new Status(enabled, available, current, Double.isNaN(rebuiltAt) ? null : Instant.ofEpochSecond((long) rebuiltAt));
+        return new Status(enabled, available, current, revisionLag,
+                Double.isNaN(rebuiltAt) ? null : Instant.ofEpochSecond((long) rebuiltAt));
     }
 
-    public record Status(boolean enabled, boolean available, boolean current, Instant lastRebuild) {}
+    public record Status(boolean enabled, boolean available, boolean current, Long revisionLag, Instant lastRebuild) {}
 }

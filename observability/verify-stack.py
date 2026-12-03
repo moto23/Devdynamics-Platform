@@ -235,6 +235,7 @@ def incidents(app_pid):
         return now
 
     def recover():
+        assert read(APP + "/api/demo/search")["engine"] == "postgresql"
         sql(f"DELETE FROM sync_runs WHERE repository_id = {repository} AND triggered_by = 'ci-fixture'")
         times = {ingestion: time.time()}
         publication("WITHDRAWN")
@@ -333,9 +334,6 @@ def main():
             wait_until("application up", lambda: read(APP + "/actuator/health")["status"] == "UP")
             wait_until("authenticated Prometheus scrape", lambda: query('up{job="devdynamics"}') == [1])
             assert status(APP + "/actuator/prometheus") in (401, 403)
-            assert status(APP + "/api/v1/operations", METRICS) in (401, 403)
-            assert set(read(APP + "/api/public/operations")) == {"eligibleRepositories", "lastSuccess"}
-            assert read(APP + "/api/v1/operations", ADMIN)["schedulingEnabled"] is False
             raw = call(APP + "/actuator/prometheus", METRICS).decode()
             for name, kind in {"devdynamics_sync_queue_depth": "gauge", "devdynamics_sync_runs_total": "counter",
                                "devdynamics_github_requests_total": "counter",
@@ -344,6 +342,10 @@ def main():
                 assert f"# TYPE {name} {kind}" in raw, name
             wait_until("Grafana readiness", lambda: read(GRAFANA + "/api/health")["database"] == "ok")
             grafana = verify_grafana()
+            assert status(APP + "/api/v1/operations", METRICS) in (401, 403)
+            assert set(read(APP + "/api/public/operations")) == {"eligibleRepositories", "lastSuccess"}
+            assert read(APP + "/api/v1/operations", ADMIN)["schedulingEnabled"] is False
+            assert read(APP + "/api/public/snapshot")["repositories"] == []
             wait_until("initial real Elasticsearch search", lambda: read(APP + "/api/demo/search")["engine"] == "elasticsearch")
             report = {"versions": {**IMAGES, "postgresql": sql("SHOW server_version")},
                       "scrape": {"authenticationVerified": True, "unauthorizedRejected": True,
@@ -351,6 +353,11 @@ def main():
                       "grafana": grafana, "promtoolConfigAndRules": True, "incidents": incidents(app.pid)}
             (TARGET / "monitoring-verification.json").write_text(json.dumps(report, indent=2) + "\n")
             print("MONITORING " + json.dumps(report), flush=True)
+    except Exception:
+        for label, output in [("Spring", check / "spring.log")]:
+            if output.exists():
+                print(f"{label} (last lines):\n" + "\n".join(output.read_text(errors="replace").splitlines()[-18:]), flush=True)
+        raise
     finally:
         receiver.shutdown()
         if app is not None and app.poll() is None:

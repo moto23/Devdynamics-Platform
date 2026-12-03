@@ -48,7 +48,8 @@ class IngestionReliabilityTest {
         Flyway.configure().dataSource(source).schemas(schema).load().migrate();
         var jdbc = JdbcClient.create(source);
         var tx = new TransactionTemplate(new JdbcTransactionManager(source));
-        try (var meters = new SimpleMeterRegistry(); var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+        var meters = new SimpleMeterRegistry();
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             var store = new SyncStore(jdbc, new SearchRevision(jdbc), new SyncMetrics(meters));
             var fixture = new Source();
             var client = new GitHubClient(RestClient.builder().requestInterceptor(
@@ -152,6 +153,7 @@ class IngestionReliabilityTest {
             Files.write(Path.of("target/ingestion-reliability.json"), JSON.writerWithDefaultPrettyPrinter().writeValueAsBytes(evidence));
             System.out.println("RELIABILITY " + JSON.writeValueAsString(evidence));
         } finally {
+            meters.close();
             jdbc.sql("DROP SCHEMA " + schema + " CASCADE").update();
         }
     }
