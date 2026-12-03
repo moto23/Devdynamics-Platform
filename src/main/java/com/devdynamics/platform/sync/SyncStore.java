@@ -64,7 +64,7 @@ class SyncStore {
                     SELECT 1 FROM sync_runs s WHERE s.repository_id = r.id AND
                       (s.completed_at IS NULL OR s.completed_at > now() - r.sync_interval_minutes * interval '1 minute')
                   )
-                """ + DEDUPLICATE + """
+                """ + DEDUPLICATE + " " + """
                 RETURNING repository_id
                 )
                 INSERT INTO operator_audit_events (actor, action, outcome, repository_id)
