@@ -75,6 +75,14 @@ try {
     button => !button.disabled && button.textContent?.includes('Refresh live data')));
   await ready();
   assert.equal(attempts, 3);
+  const recheck = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  publication = { ...manifest, sha256: 'f'.repeat(64) };
+  await recheck();
+  await waitText('[data-freshness]', 'No eligible data');
+  assert.equal(await page.$('[data-activity]'), null);
+  publication = manifest;
+  await recheck();
+  await waitText('[data-activity]', '6 commits');
 
   state = 'slow';
   await page.reload({ waitUntil: 'domcontentloaded' });

@@ -15,6 +15,7 @@ export class SnapshotDelivery implements OnDestroy {
   private expiry?: ReturnType<typeof setTimeout>;
   private manifestCheck?: ReturnType<typeof setInterval>;
   private latestManifest = '';
+  private manifestRead = 0;
   private liveObserved = 0;
   private started = false;
 
@@ -78,31 +79,35 @@ export class SnapshotDelivery implements OnDestroy {
   }
 
   private async readManifest() {
+    const revision = ++this.manifestRead;
     try {
       const { text, now } = await this.read('/delivery/manifest.json', 4096, 2000, this.lifetime.signal);
+      if (revision !== this.manifestRead) return;
       const manifest: unknown = JSON.parse(text);
       if (!validManifest(manifest, now) || manifest.state === 'withdrawn') {
         this.withdraw();
         return;
       }
-      if (this.latestManifest === manifest.id) return;
+      const fingerprint = [manifest.id, manifest.sha256, manifest.generatedAt, manifest.expiresAt].join('|');
+      if (this.latestManifest === fingerprint) return;
       // A pointer change removes the prior static payload before fetching the replacement.
       this.withdraw();
-      this.latestManifest = manifest.id;
       const payload = await this.read('/delivery/snapshot-' + manifest.id + '.json',
         MAX_SNAPSHOT_BYTES, 2500, this.lifetime.signal);
       const snapshot: unknown = JSON.parse(payload.text);
       const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', payload.bytes))]
         .map(value => value.toString(16).padStart(2, '0')).join('');
-      if (this.latestManifest === manifest.id && validSnapshot(snapshot, Math.max(payload.now, Date.now())) &&
-          matchesManifest(manifest, snapshot, sha)) {
+      if (revision !== this.manifestRead) return;
+      if (validSnapshot(snapshot, Math.max(payload.now, Date.now())) && matchesManifest(manifest, snapshot, sha)) {
+        this.latestManifest = fingerprint;
         if (this.current()?.source !== 'live' && Date.parse(snapshot.generatedAt) > this.liveObserved) {
           this.adopt(snapshot, 'snapshot');
         }
-      } else if (this.latestManifest === manifest.id) {
+      } else {
         this.withdraw();
       }
     } catch (failure) {
+      if (revision !== this.manifestRead) return;
       if (failure instanceof MissingAsset || failure instanceof SyntaxError) this.withdraw();
       // Preserve an already accepted snapshot during a transient CDN error, up to its original deadline.
       if (!this.current()) this.latestManifest = '';
@@ -122,7 +127,12 @@ export class SnapshotDelivery implements OnDestroy {
     this.unavailable.set(!snapshot.repositories.length);
     if (source === 'live') this.liveObserved = Math.max(this.liveObserved, Date.parse(snapshot.generatedAt));
     clearTimeout(this.expiry);
-    this.expiry = setTimeout(() => this.expire(), Math.max(0, Date.parse(snapshot.expiresAt) - Date.now()));
+    this.expiry = setTimeout(() => {
+      if (this.current()?.snapshot === snapshot) {
+        this.current.set(null);
+        this.unavailable.set(true);
+      }
+    }, Math.max(0, Date.parse(snapshot.expiresAt) - Date.now()));
   }
 
   private expire() {
