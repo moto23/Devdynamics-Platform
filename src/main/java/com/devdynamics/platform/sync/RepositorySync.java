@@ -13,10 +13,12 @@ import org.springframework.web.server.ResponseStatusException;
 import com.devdynamics.platform.sync.SyncStore.Counts;
 import com.devdynamics.platform.sync.SyncStore.Job;
 import com.devdynamics.platform.sync.SyncStore.Phase;
+import com.devdynamics.platform.sync.SyncStore.Policy;
 import com.devdynamics.platform.sync.SyncStore.RunView;
 
 @Service
 class RepositorySync {
+    private static final Instant EARLIEST_GITHUB_DATE = Instant.parse("1970-01-01T00:00:00Z");
     private final SyncStore store;
     private final GitHubClient github;
 
@@ -27,13 +29,57 @@ class RepositorySync {
 
     @Transactional
     RunView queue(long repositoryId) {
-        var repository = store.target(repositoryId).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "Repository not found."));
-        if (!repository.active() || !"github".equals(repository.provider())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only active GitHub repositories can be synchronized.");
+        return queue(repositoryId, false);
+    }
+
+    @Transactional
+    RunView queue(long repositoryId, boolean backfill) {
+        requireGitHub(repositoryId, true);
+        if (store.enqueue(repositoryId, backfill) == 0 && backfill) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A synchronization run already exists.");
         }
-        store.enqueue(repositoryId);
         return latest(repositoryId);
+    }
+
+    @Transactional
+    Policy policy(long repositoryId, Policy replacement) {
+        requireGitHub(repositoryId, false);
+        if (replacement != null) {
+            if (replacement.startDate() != null && (replacement.startDate().toInstant().isBefore(EARLIEST_GITHUB_DATE)
+                    || !replacement.startDate().toInstant().isBefore(Instant.now()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History start must be between 1970 and now.");
+            }
+            store.policy(repositoryId, replacement);
+        }
+        return store.policy(repositoryId);
+    }
+
+    @Transactional
+    void publish(long repositoryId, boolean approved) {
+        if (!requireGitHub(repositoryId, approved).verifiedPublic() && approved) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Verify a public GitHub repository before approving it.");
+        }
+        store.publication(repositoryId, approved);
+    }
+
+    @Transactional
+    RunView pause(long repositoryId, boolean paused) {
+        requireGitHub(repositoryId, !paused);
+        var run = latest(repositoryId);
+        if (run.completedAtUtc() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "There is no unfinished synchronization run.");
+        }
+        store.changePause(repositoryId, paused);
+        return latest(repositoryId);
+    }
+
+    private SyncStore.Target requireGitHub(long id, boolean mustBeActive) {
+        var repository = store.target(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Repository not found."));
+        if (!"github".equals(repository.provider()) || (mustBeActive && !repository.active())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An eligible GitHub repository is required.");
+        }
+        return repository;
     }
 
     RunView latest(long repositoryId) {
@@ -51,33 +97,77 @@ class RepositorySync {
         return true;
     }
 
+    @Transactional
+    void refreshPublication() {
+        store.duePublicationCheck().ifPresent(check -> {
+            try {
+                var response = github.metadata(check.fullName(), true);
+                acceptMetadata(check.id(), check.externalId(), check.publicationEpoch(), response.value());
+                if (response.rateLimitedUntil() != null) {
+                    store.publicationRetry(check.id(), response.rateLimitedUntil(), true, false);
+                }
+            } catch (GitHubClient.Failure failure) {
+                if (failure.accessLost) {
+                    store.publication(check.id(), false);
+                } else {
+                    boolean limited = failure.retryAt != null;
+                    store.publicationRetry(check.id(), limited ? failure.retryAt : Instant.now().plusSeconds(120),
+                            limited, true);
+                }
+            }
+        });
+    }
+
     private void process(Job job) {
         if (!job.active()) {
             store.pause(job, "CANCELLED", "Repository is inactive.", null, false);
             return;
+        }
+        boolean publicOnly = job.publicationEpoch() != null;
+        if (publicOnly && !job.publicationCurrent()) {
+            store.pause(job, "CANCELLED", "Publication approval changed.", null, false);
+            return;
+        }
+        boolean bounded = job.plan() != null;
+        if (bounded) {
+            if (budgetReached(job, Instant.now())) {
+                store.budgetPause(job);
+                return;
+            }
+            store.beginRequest(job);
         }
 
         try {
             switch (job.phase()) {
                 case METADATA -> {
                     Instant window = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-                    var response = github.metadata(job.fullName());
-                    store.metadata(job.repositoryId(), response.value());
+                    var response = bounded ? github.metadata(job.fullName(), publicOnly) : github.metadata(job.fullName());
+                    acceptMetadata(job.repositoryId(), job.externalId(), job.publicationEpoch(), response.value());
+                    if (bounded) {
+                        store.freezeWindows(job, since(job, job.commitsSyncedThrough(), window),
+                                since(job, job.pullsSyncedThrough(), window));
+                    }
                     store.progress(job, Phase.HEAD, null, window, response.rateLimitedUntil(), Counts.NONE);
                 }
                 case HEAD -> {
-                    var response = github.head(job.fullName());
+                    var response = bounded ? github.head(resource(job), publicOnly) : github.head(job.fullName());
                     if (response.value() == null) {
                         startPulls(job, response.rateLimitedUntil(), Counts.NONE);
                     } else {
-                        URI first = github.commitsUrl(job.fullName(), response.value(),
-                                since(job.commitsSyncedThrough(), job.windowEnd()), job.windowEnd());
+                        Instant start = job.commitsWindowStart() != null ? job.commitsWindowStart()
+                                : since(job, job.commitsSyncedThrough(), job.windowEnd());
+                        URI first = bounded ? github.commitsUrl(resource(job), response.value(),
+                                start, job.windowEnd(), job.plan().pageSize())
+                                : github.commitsUrl(job.fullName(), response.value(), start, job.windowEnd());
                         store.progress(job, Phase.COMMITS, first, job.windowEnd(), response.rateLimitedUntil(), Counts.NONE);
                     }
                 }
                 case COMMITS -> {
-                    var page = github.commits(URI.create(job.nextUrl()));
-                    Counts counts = store.saveCommits(job.repositoryId(), page.items());
+                    URI url = URI.create(job.nextUrl());
+                    var page = bounded ? github.commits(url, publicOnly) : github.commits(url);
+                    recordPage(job, page);
+                    Counts counts = bounded ? store.saveCommits(job.repositoryId(), page.items(), job.publicationEpoch())
+                            : store.saveCommits(job.repositoryId(), page.items());
                     if (page.next() == null) {
                         startPulls(job, page.rateLimitedUntil(), counts);
                     } else {
@@ -85,9 +175,14 @@ class RepositorySync {
                     }
                 }
                 case PULLS -> {
-                    var page = github.pulls(URI.create(job.nextUrl()),
-                            since(job.pullsSyncedThrough(), job.windowEnd()), job.windowEnd());
-                    Counts counts = store.savePulls(job.repositoryId(), page.items());
+                    URI url = URI.create(job.nextUrl());
+                    Instant start = job.pullsWindowStart() != null ? job.pullsWindowStart()
+                            : since(job, job.pullsSyncedThrough(), job.windowEnd());
+                    var page = bounded ? github.pulls(url, start, job.windowEnd(), publicOnly, true, job.plan().backfill())
+                            : github.pulls(url, start, job.windowEnd());
+                    recordPage(job, page);
+                    Counts counts = bounded ? store.savePulls(job.repositoryId(), page.items(), job.publicationEpoch())
+                            : store.savePulls(job.repositoryId(), page.items());
                     if (page.next() == null) {
                         store.completeFeed(job);
                     }
@@ -97,10 +192,17 @@ class RepositorySync {
                 case DONE -> throw new IllegalStateException("Completed sync run was selected.");
             }
         } catch (GitHubClient.Failure failure) {
+            if (bounded && failure.accessLost) {
+                store.publication(job.repositoryId(), false);
+            }
             if (failure.retryAt != null) {
                 store.pause(job, "RATE_LIMITED", failure.getMessage(), failure.retryAt, true);
             } else if (failure.transientFailure && job.attempts() < 4) {
-                store.pause(job, "RETRYING", failure.getMessage(), Instant.now().plusSeconds(15L << job.attempts()), false);
+                long jitter = java.util.concurrent.ThreadLocalRandom.current().nextLong(5);
+                store.pause(job, "RETRYING", failure.getMessage(),
+                        Instant.now().plusSeconds((15L << job.attempts()) + jitter), false);
+            } else if (bounded && failure.transientFailure) {
+                store.pause(job, "PAUSED", failure.getMessage(), null, false);
             } else {
                 store.pause(job, "FAILED", failure.getMessage(), null, false);
             }
@@ -109,12 +211,55 @@ class RepositorySync {
         }
     }
 
-    private void startPulls(Job job, Instant rateLimit, Counts counts) {
-        store.completeFeed(job);
-        store.progress(job, Phase.PULLS, github.pullsUrl(job.fullName()), job.windowEnd(), rateLimit, counts);
+    private void acceptMetadata(long id, String externalId, Long epoch, GitHubClient.Metadata metadata) {
+        if ((externalId != null && !externalId.equals(metadata.externalId())) || (epoch != null && metadata.privateRepo())) {
+            throw new GitHubClient.Failure("Repository identity or public visibility changed.", null, false, true);
+        }
+        store.metadata(id, metadata);
+        if (epoch != null) {
+            store.verifyPublication(id, epoch);
+        }
     }
 
-    private static Instant since(Instant watermark, Instant windowEnd) {
-        return watermark == null ? windowEnd.minus(30, ChronoUnit.DAYS) : watermark.minus(10, ChronoUnit.MINUTES);
+    private void startPulls(Job job, Instant rateLimit, Counts counts) {
+        store.completeFeed(job);
+        URI pulls = job.plan() == null ? github.pullsUrl(job.fullName()) : github.pullsUrl(resource(job),
+                job.plan().pageSize(), job.plan().backfill());
+        store.progress(job, Phase.PULLS, pulls, job.windowEnd(), rateLimit, counts);
+    }
+
+    private void recordPage(Job job, GitHubClient.Page<?> page) {
+        if (job.plan() == null) {
+            return;
+        }
+        if (page.received() > job.plan().pageSize()) {
+            throw new GitHubClient.Failure("GitHub returned more records than requested.");
+        }
+        store.countPage(job, page.received());
+        if (job.publicationEpoch() != null) {
+            store.verifyPublication(job.repositoryId(), job.publicationEpoch());
+        }
+    }
+
+    static boolean budgetReached(Job job, Instant now) {
+        var plan = job.plan();
+        boolean page = job.phase() == Phase.COMMITS || job.phase() == Phase.PULLS;
+        return plan.requests() >= plan.requestBudget()
+                || (page && (plan.pages() >= plan.pageBudget() || plan.recordBudget() - plan.records() < plan.pageSize()))
+                || (plan.sliceStarted() != null
+                        && !now.plusSeconds(20).isBefore(plan.sliceStarted().plusSeconds(plan.executionSeconds())));
+    }
+
+    private static String resource(Job job) {
+        return job.externalId() == null ? job.fullName() : job.externalId();
+    }
+
+    static Instant since(Job job, Instant watermark, Instant windowEnd) {
+        var plan = job.plan();
+        if (watermark != null && (plan == null || !plan.backfill())) {
+            return watermark.minus(10, ChronoUnit.MINUTES);
+        }
+        return plan != null && plan.startDate() != null ? plan.startDate()
+                : windowEnd.minus(plan == null ? 30 : plan.lookbackDays(), ChronoUnit.DAYS);
     }
 }

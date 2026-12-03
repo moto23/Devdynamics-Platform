@@ -55,6 +55,9 @@ class SecurityConfig {
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/demo/analytics/*", "/api/demo/search",
                                 "/api/demo/repositories", "/api/demo/system").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/public/repositories", "/api/public/search",
+                                "/api/public/analytics/summary", "/api/public/analytics/commit-trends",
+                                "/api/public/analytics/pr-cycle-time").permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_UI).permitAll()
                         .requestMatchers(HttpMethod.HEAD, PUBLIC_UI).permitAll()
                         .requestMatchers(EndpointRequest.to("prometheus", "metrics")).access((auth, context) ->

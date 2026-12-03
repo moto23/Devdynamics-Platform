@@ -108,7 +108,36 @@ Send `X-Admin-Key` with every `/api/v1/` request. The Actuator health endpoint i
 
 Sync imports default-branch commits and pull requests updated within the initial 30-day window. Later runs use separate completed watermarks and a ten-minute overlap. Commit pages are anchored to a head SHA. PR pages are scanned in creation order and filtered by update time so edits to old PRs can be picked up without reshuffling pages. Page data and checkpoints commit together. Rate-limit pauses resume automatically. A repository opts into scheduled sync when `syncIntervalMinutes` is set.
 
-The sync scope is the default branch and its timestamp window. Older history, force-push reconciliation, and commits pushed with dates outside the overlap may need a future backfill. Run counters describe rows processed, so overlaps can contribute to more than one run. Analytics count stored rows.
+The released sync scope is the default branch and its timestamp window. Force-push reconciliation and backdated commits outside the overlap may require a backfill. Run counters describe rows processed, so overlaps can contribute to more than one run. Analytics count stored rows.
+
+### V2 Phase 1A ingestion and publication
+
+The feature branch adds the following administrator routes under `/api/v1/repositories/{id}/sync`. Continue to use `X-Admin-Key`.
+
+| Method and suffix | Behavior |
+| --- | --- |
+| `GET /policy`, `PUT /policy` | Read or replace repository defaults. Supply `lookbackDays`, `requestBudget`, `pageBudget`, `recordBudget` and `executionSeconds`. Optional `startDate` is an ISO-8601 timestamp and takes precedence over lookback. |
+| `POST /backfill` | Queue a historical run, with independent commit and PR completion timestamps and no change to incremental watermarks. One unfinished run is allowed per repository. |
+| `POST /pause`, `POST /resume` | Pause safely at the last committed checkpoint or begin a new work slice with the same run, plan and checkpoint. A GitHub cooldown still applies after resuming. |
+| `PUT /publication` | Set `{"approved":true}` to opt in, or `{"approved":false}` to withdraw. Approval alone does not publish any rows. |
+
+Default slices allow 24 requests, 20 committed pages, 1,000 decoded source records and 300 elapsed seconds. The worker reserves the next full page before fetching it and pauses before starting another request near the deadline. GitHub connect and read timeouts still apply to the in-flight request. The request counter covers HTTP attempts recorded by a committed transaction, so abrupt termination or DB rollback can replay an unrecorded request. Track request attempts, committed pages, received records, inserts, substantive updates, retries, failures and both feed completions through `GET /sync`. Overlap replays can count as processed without inserting or changing rows.
+
+Commits are pinned to the resolved default-branch head. Explicit historical PR backfill pages newest creation first and stops when it crosses the selected start date. Historical PRs represent the state observed during the import. Incremental PRs scan oldest creation first and apply the frozen update window with a ten-minute overlap. This preserves coverage of edits to old PRs and can require multiple bounded slices for large repositories. It does not reconcile force-pushed commits, transferred/deleted PRs or backdated commits outside the overlap. Metadata and head requests use scoped ETags in the running worker.
+
+Public reads are available at `GET /api/public/repositories`, `GET /api/public/analytics/{summary,commit-trends,pr-cycle-time}` and `GET /api/public/search?repository=owner/name&q=123`. Public search matches a commit SHA prefix or exact PR number. Results link back to GitHub and omit names, email, messages, titles and internal IDs. Analytics use bounded UTC date ranges and aggregate contributor activity as an engineering activity indicator. The existing fixture retains its own endpoints. Authenticated search and optional Elasticsearch remain available on the existing admin API.
+
+Run a backfill after approval to attest source rows anonymously in the current approval epoch. A worker rechecks availability on GitHub starting 20 minutes after the last verification. The PostgreSQL publication view expires verification at 30 minutes if rechecks cannot run. Observed loss of access or a changed repository identity revokes approval. Transient verification failures suppress visibility. Withdrawal, disablement and deletion exclude rows on subsequent reads. GitHub changes between observations can only be detected at the next check. Any future snapshot export must use the same view and row epoch, include an expiry and support withdrawal from the CDN. Previously downloaded copies cannot be recalled.
+
+For the optional PostgreSQL test, point `DEVDYNAMICS_TEST_JDBC_URL` at an explicitly disposable loopback PostgreSQL database and set `DEVDYNAMICS_TEST_DB_USER` and `DEVDYNAMICS_TEST_DB_PASSWORD` through protected environment variables. The test creates and drops a unique schema. Ordinary verification runs without these settings. For this checkout’s local launcher, use the supported `-ImportNeon` flow only with a confirmed non-production endpoint. The existing launcher reuses DPAPI vaults only at their original checkout path under the same account and machine. It does not import another checkout’s vault or identify whether an endpoint is production.
+
+### V2 Phase 1B operator workspace
+
+Open `/operator` on the Spring Boot origin. Browser sign-in uses the fixed `operator` account and a bcrypt password hash from `DEVDYNAMICS_OPERATOR_PASSWORD_HASH`. Supply a cost 10–14 bcrypt hash as a server secret when enabling the workspace. An absent hash disables sign-in. The existing `DEVDYNAMICS_ADMIN_KEY` and `DEVDYNAMICS_METRICS_KEY` continue to protect their original stateless routes. The browser never receives either key. The path-scoped session cookie defaults to Secure, HttpOnly and SameSite=Strict. The session ID rotates on sign-in, with a 20-minute idle timeout and an eight-hour maximum age. The single operator account gets five sign-in attempts per minute per backend instance. For a deliberate local HTTP test, set `DEVDYNAMICS_OPERATOR_SECURE_COOKIE=false` only on the loopback process.
+
+The operator API shares the registry and queue. It verifies a new repository with GitHub before registration. Approval requires known public metadata and publication still depends on anonymous verification. Browser deletion requires prior deactivation and the typed repository name. Status includes distinct stored row counts, retry and checkpoint state, last successful incremental sync and next eligible scheduled time. Intervals range from 5 to 10,080 minutes. `DEVDYNAMICS_SCHEDULE_ENABLED` defaults to false. When enabled, scheduled enqueueing works while Spring Boot is awake. Manual queue processing and public visibility rechecks use their existing independent worker control. Audit records contain fixed action/outcome labels, a time and optional repository ID.
+
+The feature-branch integration workflow uses disposable PostgreSQL 17 on a standard Ubuntu runner and Java 21 via Maven Wrapper. A feature-branch commit containing `[github pilot]` also enables the bounded anonymous Micrometer pilot. The scheduled production workflow and snapshot publication are future work.
 
 ## Analytics API
 

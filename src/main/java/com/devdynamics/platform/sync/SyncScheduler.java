@@ -2,6 +2,7 @@ package com.devdynamics.platform.sync;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -11,10 +12,13 @@ import org.springframework.scheduling.annotation.Scheduled;
 class SyncScheduler {
     private final RepositorySync sync;
     private final SyncStore store;
+    private final boolean schedulingEnabled;
 
-    SyncScheduler(RepositorySync sync, SyncStore store) {
+    SyncScheduler(RepositorySync sync, SyncStore store,
+                  @Value("${DEVDYNAMICS_SCHEDULE_ENABLED:false}") boolean schedulingEnabled) {
         this.sync = sync;
         this.store = store;
+        this.schedulingEnabled = schedulingEnabled;
     }
 
     @Scheduled(fixedDelayString = "${DEVDYNAMICS_SYNC_POLL_MS:2000}")
@@ -26,6 +30,11 @@ class SyncScheduler {
 
     @Scheduled(fixedDelay = 60_000)
     void scheduleDueRepositories() {
-        store.enqueueDue();
+        if (schedulingEnabled) store.enqueueDue();
+    }
+
+    @Scheduled(fixedDelay = 60_000)
+    void refreshPublicVisibility() {
+        sync.refreshPublication();
     }
 }

@@ -18,9 +18,13 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.devdynamics.platform.sync.GitHubRepositoryVerifier;
+
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -30,14 +34,17 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 @RestController
-@RequestMapping(RepositoryController.PATH)
+@RequestMapping({RepositoryController.PATH, RepositoryController.OPERATOR_PATH})
 class RepositoryController {
     static final String PATH = "/api/v1/repositories";
+    static final String OPERATOR_PATH = "/operator/api/repositories";
 
     private final RepositoryRegistry registry;
+    private final GitHubRepositoryVerifier verifier;
 
-    RepositoryController(RepositoryRegistry registry) {
+    RepositoryController(RepositoryRegistry registry, GitHubRepositoryVerifier verifier) {
         this.registry = registry;
+        this.verifier = verifier;
     }
 
     @GetMapping
@@ -58,26 +65,40 @@ class RepositoryController {
     }
 
     @PostMapping
-    ResponseEntity<RepositoryView> create(@Valid @RequestBody CreateRepository request) {
-        RepositoryView created = RepositoryView.from(registry.create(request.fullName()));
-        return ResponseEntity.created(URI.create(PATH + "/" + created.id())).body(created);
+    ResponseEntity<RepositoryView> create(@Valid @RequestBody CreateRepository body, HttpServletRequest request) {
+        boolean operator = operatorRequest(request);
+        RepositoryView created = RepositoryView.from(operator
+                ? registry.create(body.fullName(), verifier.verify(body.fullName())) : registry.create(body.fullName()));
+        return ResponseEntity.created(URI.create((operator ? OPERATOR_PATH : PATH) + "/" + created.id())).body(created);
     }
 
     @PutMapping("/{id}")
-    RepositoryView update(@PathVariable @Positive long id, @Valid @RequestBody UpdateSettings request) {
+    RepositoryView update(@PathVariable @Positive long id, @Valid @RequestBody UpdateSettings request,
+                          HttpServletRequest servletRequest) {
         return RepositoryView.from(registry.update(
-                id, request.nickname(), request.notes(), request.pinned(), request.syncIntervalMinutes()));
+                id, request.nickname(), request.notes(), request.pinned(), request.syncIntervalMinutes(),
+                operatorRequest(servletRequest)));
     }
 
     @PatchMapping("/{id}/activation")
-    RepositoryView setActive(@PathVariable @Positive long id, @Valid @RequestBody Activation request) {
-        return RepositoryView.from(registry.setActive(id, request.active()));
+    RepositoryView setActive(@PathVariable @Positive long id, @Valid @RequestBody Activation request,
+                             HttpServletRequest servletRequest) {
+        return RepositoryView.from(registry.setActive(id, request.active(), operatorRequest(servletRequest)));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void delete(@PathVariable @Positive long id) {
+    void delete(@PathVariable @Positive long id, HttpServletRequest request,
+                @RequestHeader(name = "X-Confirm-Repository", required = false) String confirmation) {
+        if (operatorRequest(request)) {
+            registry.deleteConfirmed(id, confirmation);
+            return;
+        }
         registry.delete(id);
+    }
+
+    private static boolean operatorRequest(HttpServletRequest request) {
+        return request.getRequestURI().startsWith(request.getContextPath() + OPERATOR_PATH);
     }
 
     record CreateRepository(@NotNull @Pattern(
@@ -86,7 +107,7 @@ class RepositoryController {
     }
 
     record UpdateSettings(@Size(max = 120) String nickname, @Size(max = 1000) String notes,
-                          @NotNull Boolean pinned, @Positive Integer syncIntervalMinutes) {
+                          @NotNull Boolean pinned, @Min(5) @Max(10080) Integer syncIntervalMinutes) {
     }
 
     record Activation(@NotNull Boolean active) {

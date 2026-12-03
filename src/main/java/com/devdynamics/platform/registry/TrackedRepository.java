@@ -40,6 +40,15 @@ class TrackedRepository {
     @Column(nullable = false)
     private boolean active;
 
+    @Column(length = 100)
+    private String externalId;
+
+    @Column(length = 255)
+    private String defaultBranch;
+
+    @Column(nullable = false)
+    private boolean privateRepository;
+
     @Column(nullable = false, updatable = false)
     private Instant addedAt;
 
@@ -62,6 +71,12 @@ class TrackedRepository {
 
     void setActive(boolean active) {
         this.active = active;
+    }
+
+    void verified(String externalId, String defaultBranch, boolean privateRepository) {
+        this.externalId = externalId;
+        this.defaultBranch = defaultBranch;
+        this.privateRepository = privateRepository;
     }
 
     Long getId() { return id; }

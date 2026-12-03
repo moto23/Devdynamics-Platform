@@ -76,6 +76,7 @@ class App {
   workspace() { return this.demo() ? {} : { workspace: 'github' }; }
   current(path: string) { return path === this.url().split(/[/?#]/)[1]; }
   title() {
+    if (this.current('operator')) return 'Operator';
     return links.find(link => this.current(link.path))?.name ?? 'Overview';
   }
   changeWorkspace(event: Event) {
@@ -86,6 +87,7 @@ class App {
 
 bootstrapApplication(App, {
   providers: [provideHttpClient(), provideRouter([
+    { path: 'operator', loadComponent: () => import('./operator').then(module => module.Operator) },
     ...links.map(link => ({ path: link.path, component: Desk, data: { screen: link.path || 'overview' } })),
     { path: 'repositories/:id', component: Desk, data: { screen: 'detail' } },
     { path: '**', redirectTo: '' },

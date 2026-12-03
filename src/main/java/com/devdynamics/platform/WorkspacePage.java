@@ -14,7 +14,7 @@ class WorkspacePage {
     static final String SEARCH = "/search";
     static final String SYSTEM = "/system";
 
-    @GetMapping({ROOT, REPOSITORIES, REPOSITORY, COMMITS, PULLS, CONTRIBUTORS, SEARCH, SYSTEM})
+    @GetMapping({ROOT, REPOSITORIES, REPOSITORY, COMMITS, PULLS, CONTRIBUTORS, SEARCH, SYSTEM, "/operator"})
     String shell() {
         return "forward:/index.html";
     }

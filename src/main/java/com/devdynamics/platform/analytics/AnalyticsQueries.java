@@ -36,10 +36,14 @@ class AnalyticsQueries {
     }
 
     Summary summary(Filters filters) {
-        Scope commits = scope(filters, "a.committed_at");
+        return summary(filters, false);
+    }
+
+    Summary summary(Filters filters, boolean publicOnly) {
+        Scope commits = scope(filters, "a.committed_at", publicOnly);
         // The legacy PR totals are repository/contributor scoped, even when cycle time is date scoped.
-        Scope pulls = scope(filters, null);
-        Scope merges = scope(filters, "a.merged_at");
+        Scope pulls = scope(filters, publicOnly ? "a.created_at" : null, publicOnly);
+        Scope merges = scope(filters, "a.merged_at", publicOnly);
         return query("""
                 WITH commit_totals AS (
                     SELECT count(*) AS total_commits, count(DISTINCT a.contributor_id) AS contributor_count,
@@ -66,13 +70,21 @@ class AnalyticsQueries {
     }
 
     List<CommitTrend> commitTrends(Filters filters) {
-        Scope scope = scope(filters, "a.committed_at");
+        return commitTrends(filters, false);
+    }
+
+    List<CommitTrend> commitTrends(Filters filters, boolean publicOnly) {
+        Scope scope = scope(filters, "a.committed_at", publicOnly);
         return query("SELECT (a.committed_at AT TIME ZONE 'UTC')::date AS date, count(*) AS commits"
                 + COMMITS + scope.where() + " GROUP BY 1 ORDER BY 1", scope).query(CommitTrend.class).list();
     }
 
     List<PrCycle> prCycle(Filters filters) {
-        Scope scope = scope(filters, "a.merged_at");
+        return prCycle(filters, false);
+    }
+
+    List<PrCycle> prCycle(Filters filters, boolean publicOnly) {
+        Scope scope = scope(filters, "a.merged_at", publicOnly);
         return query("SELECT (a.merged_at AT TIME ZONE 'UTC')::date AS date, round(avg(" + HOURS
                 + "), 2) AS avg_hours, count(*) AS merged_count" + PULLS + scope.where()
                 + " AND a.merged_at IS NOT NULL GROUP BY 1 ORDER BY 1", scope).query(PrCycle.class).list();
@@ -167,12 +179,22 @@ class AnalyticsQueries {
     }
 
     private static Scope scope(Filters filters, String date) {
+        return scope(filters, date, false);
+    }
+
+    private static Scope scope(Filters filters, String date, boolean publicOnly) {
         if (filters.startDate() != null && filters.endDate() != null && filters.startDate().isAfter(filters.endDate())) {
             throw badRequest("startDate must be at or before endDate.");
         }
         String where = " WHERE r.active AND r.provider = :provider";
         Map<String, Object> params = new HashMap<>();
         params.put("provider", Boolean.TRUE.equals(filters.demo()) ? "demo" : "github");
+        if (publicOnly) {
+            where += """
+                     AND EXISTS (SELECT 1 FROM public_github_repositories p
+                                 WHERE p.id = r.id AND p.publication_epoch = a.publication_epoch)
+                    """;
+        }
         if (filters.repository() != null && !filters.repository().isBlank()) {
             where += " AND r.full_name = :repository";
             params.put("repository", filters.repository().strip().toLowerCase(Locale.ROOT));

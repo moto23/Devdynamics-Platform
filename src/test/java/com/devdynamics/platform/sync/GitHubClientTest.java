@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -18,6 +19,49 @@ import org.springframework.mock.http.client.MockClientHttpResponse;
 import org.springframework.web.client.RestClient;
 
 class GitHubClientTest {
+    @Test
+    void conditionalMetadataKeepsCredentialScopesSeparateAndReusesOnlyItsOwnResponse() {
+        var requests = new AtomicInteger();
+        var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            int attempt = requests.incrementAndGet();
+            if (attempt == 1) {
+                assertNotNull(request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            } else {
+                assertNull(request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            }
+            if (attempt == 3) {
+                assertEquals("\"public\"", request.getHeaders().getFirst(HttpHeaders.IF_NONE_MATCH));
+                return json(HttpStatus.NOT_MODIFIED, "");
+            }
+            assertNull(request.getHeaders().getFirst(HttpHeaders.IF_NONE_MATCH));
+            var response = json(HttpStatus.OK, """
+                    {"id":23,"default_branch":"main","private":%s}
+                    """.formatted(attempt == 1));
+            response.getHeaders().setETag(attempt == 1 ? "\"authenticated\"" : "\"public\"");
+            return response;
+        }), "test-only-token");
+        assertTrue(github.metadata("owner/project").value().privateRepo());
+        var publicMetadata = github.metadata("owner/project", true);
+        assertEquals(publicMetadata, github.metadata("owner/project", true));
+        assertEquals(3, requests.get());
+    }
+
+    @Test
+    void fixedIncrementalWindowIncludesAnOldEditedPullAndDefersNewerEdits() {
+        var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) ->
+                json(HttpStatus.OK, """
+                        [{"id":2,"number":7,"title":"Old PR","state":"closed","created_at":"2025-01-01T00:00:00Z",
+                          "updated_at":"2026-01-07T00:00:00Z","merged_at":null},
+                         {"id":3,"number":8,"title":"Newer edit","state":"open","created_at":"2025-01-01T00:00:00Z",
+                          "updated_at":"2026-01-09T00:00:00Z","merged_at":null}]
+                        """)), "");
+        var page = github.pulls(github.pullsUrl("23", 10, false), Instant.parse("2026-01-01T00:00:00Z"),
+                Instant.parse("2026-01-08T00:00:00Z"), true, true, false);
+        assertEquals(2, page.received());
+        assertEquals(1, page.items().size());
+        assertEquals(7, page.items().getFirst().number());
+    }
+
     @Test
     void followsOnlyTrustedPaginationAndReadsTheAuthorDate() {
         URI next = URI.create("https://api.github.com/repositories/10/commits?page=2&sha=fixed");

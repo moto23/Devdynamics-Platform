@@ -1,6 +1,7 @@
 package com.devdynamics.platform.registry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,6 +38,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +49,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import com.devdynamics.platform.search.SearchRevision;
+import com.devdynamics.platform.operator.OperatorAudit;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "devdynamics.admin-key=test-only-key",
@@ -65,6 +73,9 @@ class RepositoryApiTest {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private ObjectMapper json;
+
     @LocalServerPort
     private int port;
 
@@ -79,6 +90,78 @@ class RepositoryApiTest {
 
     @MockitoBean
     private SearchRevision searchRevision;
+
+    @MockitoBean
+    private OperatorAudit operatorAudit;
+
+    @DynamicPropertySource
+    static void testOperator(DynamicPropertyRegistry properties) {
+        String hash = new BCryptPasswordEncoder().encode("test-only-password");
+        properties.add("DEVDYNAMICS_OPERATOR_PASSWORD_HASH", () -> hash);
+    }
+
+    @Test
+    void operatorRotatesSessionAndRequiresCsrfForSignInAndSignOut() throws Exception {
+        var anonymous = mvc.perform(get("/operator/session")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.authenticated").value(false)).andReturn();
+        var session = (MockHttpSession) anonymous.getRequest().getSession(false);
+        String anonymousId = session.getId();
+        JsonNode token = json.readTree(anonymous.getResponse().getContentAsString());
+        mvc.perform(post("/operator/login").session(session).param("username", "operator")
+                .param("password", "test-only-password")).andExpect(status().isForbidden());
+        mvc.perform(post("/operator/login").session(session).header("X-CSRF-TOKEN", token.path("csrfToken").asText())
+                .param("username", "operator").param("password", "wrong")).andExpect(status().isUnauthorized());
+        var signed = signIn(session, token);
+        assertNotEquals(anonymousId, signed.getId());
+        assertEquals(1200, signed.getMaxInactiveInterval());
+
+        var authenticated = mvc.perform(get("/operator/session").session(signed)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.authenticated").value(true)).andReturn();
+        JsonNode authenticatedToken = json.readTree(authenticated.getResponse().getContentAsString());
+        assertNotEquals(token.path("csrfToken").asText(), authenticatedToken.path("csrfToken").asText());
+        mvc.perform(get(PATH).session(signed)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/operator/logout").session(signed)).andExpect(status().isForbidden());
+        mvc.perform(post("/operator/logout").session(signed)
+                .header("X-CSRF-TOKEN", authenticatedToken.path("csrfToken").asText())).andExpect(status().isNoContent());
+        assertTrue(signed.isInvalid());
+    }
+
+    @Test
+    void operatorExpiresAndRejectsApiKeysAndUnconfirmedMutations() throws Exception {
+        String path = "/operator/api/repositories";
+        mvc.perform(get(path).header(HEADER, KEY)).andExpect(status().isUnauthorized());
+        var anonymous = mvc.perform(get("/operator/session")).andReturn();
+        var session = signIn((MockHttpSession) anonymous.getRequest().getSession(false),
+                json.readTree(anonymous.getResponse().getContentAsString()));
+        mvc.perform(post(path).session(session).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fullName\":\"owner/project\"}")).andExpect(status().isForbidden());
+        var token = json.readTree(mvc.perform(get("/operator/session").session(session))
+                .andReturn().getResponse().getContentAsString()).path("csrfToken").asText();
+        when(store.findLocked(1L)).thenReturn(Optional.of(new TrackedRepository("owner/project")));
+        mvc.perform(delete(path + "/1").session(session).header("X-CSRF-TOKEN", token)
+                .header("X-Confirm-Repository", "owner/project")).andExpect(status().isConflict());
+        mvc.perform(put(path + "/1").session(session).header("X-CSRF-TOKEN", token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"pinned\":false,\"syncIntervalMinutes\":4}"))
+                .andExpect(status().isBadRequest());
+        session.setAttribute("com.devdynamics.platform.operator.OperatorSecurity.loginTime", Instant.now().minusSeconds(30_000));
+        mvc.perform(get(path).session(session)).andExpect(status().isUnauthorized());
+        assertTrue(session.isInvalid());
+    }
+
+    @Test
+    void servletIssuesOnlyAPathScopedSecureOperatorCookie() {
+        var reply = RestClient.create("http://127.0.0.1:" + port).get().uri("/operator/session").retrieve().toBodilessEntity();
+        String cookie = reply.getHeaders().getFirst("Set-Cookie");
+        assertTrue(cookie != null && cookie.startsWith("DD_OPERATOR=") && cookie.contains("Path=/operator")
+                && cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Strict"));
+    }
+
+    private MockHttpSession signIn(MockHttpSession session, JsonNode token) throws Exception {
+        return (MockHttpSession) mvc.perform(post("/operator/login").session(session)
+                .header(token.path("csrfHeader").asText(), token.path("csrfToken").asText())
+                .param("username", "operator").param("password", "test-only-password"))
+                .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
+    }
 
     @Test
     void healthIsPublicAndRegistryRequiresTheAdminKey() throws Exception {
@@ -106,6 +189,26 @@ class RepositoryApiTest {
         mvc.perform(post("/api/v1/repositories/1/sync")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/search/reindex")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/demo/search")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void publicationAndBackfillMutationsRequireAdminAndPublicQueriesAreBounded() throws Exception {
+        String sync = PATH + "/1/sync";
+        for (String endpoint : List.of("/backfill", "/pause", "/resume")) {
+            mvc.perform(post(sync + endpoint)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(put(sync + "/publication").header("X-Metrics-Key", "test-only-metrics-key")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"approved\":true}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(sync + "/policy").header(HEADER, KEY)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"requestBudget\":101}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/public/analytics/contributors")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/public/search").param("repository", "owner/project").param("q", "private text"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/public/analytics/summary").param("startDate", "2024-01-01T00:00:00Z")
+                        .param("endDate", "2026-01-01T00:00:00Z")).andExpect(status().isBadRequest());
+        verifyNoInteractions(jdbc);
     }
 
     @Test

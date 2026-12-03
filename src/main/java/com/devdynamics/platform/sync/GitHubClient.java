@@ -7,6 +7,8 @@ import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 
@@ -27,45 +29,89 @@ class GitHubClient {
     static final URI API = URI.create("https://api.github.com");
     private static final Pattern NEXT = Pattern.compile("<([^>]+)>\\s*;\\s*rel=\"next\"");
     private final RestClient client;
+    private final String token;
+    // The worker is sequential. Bound the cache and key it by resource and credential scope.
+    private final Map<ValidatorKey, Validator> validators = new LinkedHashMap<>(32, 0.75f, true);
 
     GitHubClient(RestClient.Builder builder, @Value("${GITHUB_TOKEN:}") String token) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(15));
+        this.token = token;
         client = builder.requestFactory(factory).defaultHeaders(headers -> {
             headers.set(HttpHeaders.ACCEPT, "application/vnd.github+json");
             headers.set(HttpHeaders.USER_AGENT, "DevDynamics-Platform");
             headers.set("X-GitHub-Api-Version", "2026-03-10");
-            if (!token.isBlank()) {
-                headers.setBearerAuth(token);
-            }
         }).build();
     }
 
     Fetched<Metadata> metadata(String fullName) {
-        var response = fetch(path(fullName, ""), false);
+        return metadata(fullName, false);
+    }
+
+    Fetched<Metadata> metadata(String fullName, boolean publicOnly) {
+        return validated(path(fullName, ""), publicOnly, false, this::parseMetadata);
+    }
+
+    private Metadata parseMetadata(ResponseEntity<JsonNode> response) {
         JsonNode body = requiredBody(response);
         if (!body.path("private").isBoolean()) {
             throw new Failure("GitHub returned incomplete repository metadata.");
         }
-        return new Fetched<>(new Metadata(required(body, "id"), text(body, "description"),
-                text(body, "html_url"), required(body, "default_branch"), body.path("private").asBoolean()),
-                rateLimit(response.getHeaders()));
+        String id = required(body, "id");
+        if (!id.matches("[0-9]{1,30}")) {
+            throw new Failure("GitHub returned an invalid repository identity.");
+        }
+        return new Metadata(id, text(body, "description"),
+                text(body, "html_url"), required(body, "default_branch"), body.path("private").asBoolean());
     }
 
     Fetched<String> head(String fullName) {
-        var response = fetch(path(fullName, "/commits?per_page=1"), true);
+        return head(fullName, false);
+    }
+
+    Fetched<String> head(String repository, boolean publicOnly) {
+        return validated(path(repository, "/commits?per_page=1"), publicOnly, true, this::parseHead);
+    }
+
+    private String parseHead(ResponseEntity<JsonNode> response) {
         if (response.getStatusCode().value() == 409) {
-            return new Fetched<>(null, rateLimit(response.getHeaders()));
+            return null;
         }
         var rows = array(response);
-        return new Fetched<>(rows.isEmpty() ? null : required(rows.getFirst(), "sha"),
-                rateLimit(response.getHeaders()));
+        return rows.isEmpty() ? null : required(rows.getFirst(), "sha");
+    }
+
+    @SuppressWarnings("unchecked") // Each URI has one parser and response type.
+    private <T> Fetched<T> validated(URI uri, boolean publicOnly, boolean allowEmpty,
+                                     java.util.function.Function<ResponseEntity<JsonNode>, T> parse) {
+        var key = new ValidatorKey(uri, publicOnly);
+        Validator previous = validators.get(key);
+        var response = fetch(uri, allowEmpty, publicOnly, previous == null ? null : previous.etag());
+        Instant rate = rateLimit(response.getHeaders());
+        if (response.getStatusCode().value() == 304 && previous != null) {
+            return new Fetched<>((T) previous.value(), rate);
+        }
+        T value = parse.apply(response);
+        String etag = response.getHeaders().getETag();
+        if (etag == null) {
+            validators.remove(key);
+        } else {
+            validators.put(key, new Validator(etag, value));
+            if (validators.size() > 128) {
+                validators.remove(validators.keySet().iterator().next());
+            }
+        }
+        return new Fetched<>(value, rate);
     }
 
     URI commitsUrl(String fullName, String head, Instant since, Instant until) {
+        return commitsUrl(fullName, head, since, until, 100);
+    }
+
+    URI commitsUrl(String fullName, String head, Instant since, Instant until, int pageSize) {
         return UriComponentsBuilder.fromUri(path(fullName, "/commits"))
-                .queryParam("per_page", 100).queryParam("sha", head)
+                .queryParam("per_page", pageSize).queryParam("sha", head)
                 .queryParam("since", since).queryParam("until", until).build().encode().toUri();
     }
 
@@ -74,26 +120,45 @@ class GitHubClient {
         return path(fullName, "/pulls?state=all&sort=created&direction=asc&per_page=100");
     }
 
+    URI pullsUrl(String repository, int pageSize, boolean historical) {
+        return path(repository, "/pulls?state=all&sort=created&direction="
+                + (historical ? "desc" : "asc") + "&per_page=" + pageSize);
+    }
+
     Page<Commit> commits(URI uri) {
-        var response = fetch(uri, false);
-        var items = array(response).stream().map(row -> {
+        return commits(uri, false);
+    }
+
+    Page<Commit> commits(URI uri, boolean publicOnly) {
+        var response = fetch(uri, false, publicOnly, null);
+        var rows = array(response);
+        var items = rows.stream().map(row -> {
             JsonNode commit = row.path("commit");
             JsonNode author = commit.path("author");
-            return new Commit(required(row, "sha"), required(author, "name"), text(author, "email"),
+            return new Commit(required(row, "sha"), required(author, "name"),
                     required(commit, "message"), Instant.parse(required(author, "date")),
                     contributor(row.path("author")));
         }).toList();
-        return new Page<>(items, next(response), rateLimit(response.getHeaders()));
+        return new Page<>(items, next(response), rateLimit(response.getHeaders()), rows.size());
     }
 
     Page<PullRequest> pulls(URI uri, Instant since, Instant windowEnd) {
-        var response = fetch(uri, false);
+        return pulls(uri, since, windowEnd, false, false, false);
+    }
+
+    Page<PullRequest> pulls(URI uri, Instant since, Instant windowEnd, boolean publicOnly, boolean bounded,
+                            boolean historical) {
+        var response = fetch(uri, false, publicOnly, null);
         var rows = array(response);
-        boolean reachedNewerPulls = rows.stream()
-                .anyMatch(row -> Instant.parse(required(row, "created_at")).isAfter(windowEnd));
+        boolean complete = rows.stream().anyMatch(row -> {
+            Instant created = Instant.parse(required(row, "created_at"));
+            return historical ? created.isBefore(since) : created.isAfter(windowEnd);
+        });
         var items = rows.stream()
                 .filter(row -> !Instant.parse(required(row, "created_at")).isAfter(windowEnd))
-                .filter(row -> !Instant.parse(required(row, "updated_at")).isBefore(since))
+                .filter(row -> historical ? !instant(row, "created_at").isBefore(since)
+                        : !Instant.parse(required(row, "updated_at")).isBefore(since))
+                .filter(row -> !bounded || historical || !Instant.parse(required(row, "updated_at")).isAfter(windowEnd))
                 .map(row -> {
                     int number = row.path("number").asInt();
                     if (number <= 0 || !row.has("merged_at")) {
@@ -104,15 +169,26 @@ class GitHubClient {
                             Instant.parse(required(row, "created_at")), Instant.parse(required(row, "updated_at")),
                             instant(row, "merged_at"), instant(row, "closed_at"), contributor(row.path("user")));
                 }).toList();
-        return new Page<>(items, reachedNewerPulls ? null : next(response), rateLimit(response.getHeaders()));
+        return new Page<>(items, complete ? null : next(response), rateLimit(response.getHeaders()), rows.size());
     }
 
-    private ResponseEntity<JsonNode> fetch(URI uri, boolean allowEmptyRepository) {
+    private ResponseEntity<JsonNode> fetch(URI uri, boolean allowEmptyRepository, boolean publicOnly, String etag) {
         trusted(uri);
         try {
-            return client.get().uri(uri).retrieve()
-                    .onStatus(status -> allowEmptyRepository && status.value() == 409, (request, response) -> {})
+            var response = client.get().uri(uri).headers(headers -> {
+                if (!publicOnly && !token.isBlank()) {
+                    headers.setBearerAuth(token);
+                }
+                if (etag != null) {
+                    headers.setIfNoneMatch(etag);
+                }
+            }).retrieve()
+                    .onStatus(status -> allowEmptyRepository && status.value() == 409, (request, ignored) -> {})
                     .toEntity(JsonNode.class);
+            if (response.getStatusCode().is3xxRedirection() && response.getStatusCode().value() != 304) {
+                throw new Failure("GitHub repository moved or is unavailable.", null, false, true);
+            }
+            return response;
         } catch (RestClientResponseException failure) {
             int status = failure.getStatusCode().value();
             HttpHeaders headers = failure.getResponseHeaders();
@@ -122,7 +198,8 @@ class GitHubClient {
                             .contains("secondary rate limit")))) {
                 throw new Failure("GitHub rate limit reached.", reset == null ? Instant.now().plusSeconds(60) : reset, false);
             }
-            throw new Failure("GitHub returned HTTP " + status + ".", null, status >= 500);
+            throw new Failure("GitHub returned HTTP " + status + ".", null, status >= 500,
+                    status == 401 || status == 403 || status == 404 || status == 410 || status == 451);
         } catch (RestClientException failure) {
             throw new Failure("GitHub request failed.", null, true);
         }
@@ -157,7 +234,7 @@ class GitHubClient {
     }
 
     private static URI path(String fullName, String suffix) {
-        return API.resolve("/repos/" + fullName + suffix);
+        return API.resolve((fullName.matches("[0-9]+") ? "/repositories/" : "/repos/") + fullName + suffix);
     }
 
     private static URI next(ResponseEntity<JsonNode> response) {
@@ -219,26 +296,39 @@ class GitHubClient {
 
     record Metadata(String externalId, String description, String htmlUrl, String defaultBranch, boolean privateRepo) {}
     record Contributor(String externalId, String login, String avatarUrl, String htmlUrl, boolean bot) {}
-    record Commit(String sha, String authorName, String authorEmail, String message, Instant committedAt,
+    record Commit(String sha, String authorName, String message, Instant committedAt,
                   Contributor contributor) {}
     record PullRequest(String externalId, int number, String title, String state, String authorLogin,
                        Instant createdAt, Instant updatedAt, Instant mergedAt, Instant closedAt,
                        Contributor contributor) {}
     record Fetched<T>(T value, Instant rateLimitedUntil) {}
-    record Page<T>(List<T> items, URI next, Instant rateLimitedUntil) {}
+    record Page<T>(List<T> items, URI next, Instant rateLimitedUntil, int received) {
+        Page(List<T> items, URI next, Instant rateLimitedUntil) {
+            this(items, next, rateLimitedUntil, items.size());
+        }
+    }
+
+    private record ValidatorKey(URI uri, boolean publicOnly) {}
+    private record Validator(String etag, Object value) {}
 
     static class Failure extends RuntimeException {
         final Instant retryAt;
         final boolean transientFailure;
+        final boolean accessLost;
 
         Failure(String message) {
             this(message, null, false);
         }
 
         Failure(String message, Instant retryAt, boolean transientFailure) {
+            this(message, retryAt, transientFailure, false);
+        }
+
+        Failure(String message, Instant retryAt, boolean transientFailure, boolean accessLost) {
             super(message);
             this.retryAt = retryAt;
             this.transientFailure = transientFailure;
+            this.accessLost = accessLost;
         }
     }
 }

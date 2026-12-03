@@ -1,0 +1,56 @@
+name: Platform V2 integration
+
+on:
+  push:
+    branches: [feature/platform-v2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-v2-integration
+  cancel-in-progress: true
+
+jobs:
+  disposable-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: devdynamics_test
+          POSTGRES_USER: devdynamics_test
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U devdynamics_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify migrations, data boundaries, security and bounded pilot
+        run: sh ./mvnw -B -ntp verify
+        env:
+          DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
+          DEVDYNAMICS_TEST_DB_USER: devdynamics_test
+          DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
+          DEVDYNAMICS_RUN_GITHUB_PILOT: ${{ contains(github.event.head_commit.message, '[github pilot]') }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build Angular
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
