@@ -1,6 +1,7 @@
 {
   "buildCommand": "npm run build:static",
   "outputDirectory": "dist/static/browser",
+  "git": { "deploymentEnabled": false },
   "headers": [
     { "source": "/delivery/:file", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
   ],

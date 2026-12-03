@@ -16,10 +16,12 @@ import { SnapshotDelivery } from './snapshot-delivery';
       } @else {
         <p role="status" data-freshness>{{delivery.unavailable() ? 'No eligible data is available.' : 'Checking for a published snapshot…'}}</p>
       }
-      @if (delivery.config()) {
+      @if (delivery.config()?.publicApiOrigin) {
         <button type="button" (click)="delivery.refresh()" [disabled]="delivery.refreshing()">
           {{delivery.refreshing() ? 'Refreshing live data…' : 'Refresh live data'}}
         </button>
+      }
+      @if (delivery.config()?.operatorOrigin) {
         <a [href]="delivery.config()!.operatorOrigin + '/operator'">Operator workspace</a>
       }
     </section>

@@ -1,7 +1,7 @@
 import { Injectable, OnDestroy, signal } from '@angular/core';
 import { MAX_SNAPSHOT_BYTES, matchesManifest, Snapshot, validManifest, validSnapshot } from './snapshot-contract';
 
-interface Config { publicApiOrigin: string; operatorOrigin: string }
+interface Config { publicApiOrigin: string; operatorOrigin: string; publicationUrl?: string }
 type Source = 'snapshot' | 'live';
 
 @Injectable({ providedIn: 'root' })
@@ -28,7 +28,7 @@ export class SnapshotDelivery implements OnDestroy {
 
   private readonly onVisibility = () => {
     this.expire();
-    if (!document.hidden) void this.readManifest();
+    if (!document.hidden && this.config()) void this.readManifest();
   };
 
   async refresh() {
@@ -60,30 +60,36 @@ export class SnapshotDelivery implements OnDestroy {
   }
 
   private async initialise() {
-    const resolveConfig = this.read('/delivery/config.json', 2048, 2000, this.lifetime.signal).then(({text}) => {
+    await this.read('/delivery/config.json', 2048, 2000, this.lifetime.signal).then(({text}) => {
       const value = JSON.parse(text) as Partial<Config>;
       const approved = (origin: unknown) => typeof origin === 'string' &&
         (/^https:\/\/[\w.-]+(?::\d{1,5})?$/.test(origin) || /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(origin));
-      if (approved(value.publicApiOrigin) && approved(value.operatorOrigin)) {
+      const publication = value.publicationUrl;
+      const publicPointer = !publication || /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?\/[a-z0-9/_-]+\.json$/.test(publication);
+      if (publicPointer && (value.publicApiOrigin === '' || approved(value.publicApiOrigin)) &&
+          (value.operatorOrigin === '' || approved(value.operatorOrigin))) {
         this.config.set(value as Config);
         void this.refresh();
       }
     }).catch(() => {});
-    await Promise.all([this.readManifest(), resolveConfig]);
+    if (this.config()) await this.readManifest();
     if (this.lifetime.signal.aborted) return;
     this.unavailable.set(!this.current());
     this.manifestCheck = setInterval(() => {
       this.expire();
-      if (!document.hidden) void this.readManifest();
-    }, 30_000);
+      if (!document.hidden && this.config()) void this.readManifest();
+    }, this.config()?.publicationUrl ? 60_000 : 30_000);
   }
 
   private async readManifest() {
     const revision = ++this.manifestRead;
     try {
-      const { text, now } = await this.read('/delivery/manifest.json', 4096, 2000, this.lifetime.signal);
+      const publication = this.config()?.publicationUrl;
+      const { text, now } = await this.read(publication || '/delivery/manifest.json',
+        publication ? 768 * 1024 : 4096, 2000, this.lifetime.signal);
       if (revision !== this.manifestRead) return;
-      const manifest: unknown = JSON.parse(text);
+      const parsed = JSON.parse(text);
+      const manifest: unknown = publication ? parsed?.manifest : parsed;
       if (!validManifest(manifest, now) || manifest.state === 'withdrawn') {
         this.withdraw();
         return;
@@ -92,8 +98,10 @@ export class SnapshotDelivery implements OnDestroy {
       if (this.latestManifest === fingerprint) return;
       // A pointer change removes the prior static payload before fetching the replacement.
       this.withdraw();
-      const payload = await this.read('/delivery/snapshot-' + manifest.id + '.json',
-        MAX_SNAPSHOT_BYTES, 2500, this.lifetime.signal);
+      const payload = publication
+        ? { text: parsed.payload, bytes: new TextEncoder().encode(parsed.payload), now }
+        : await this.read('/delivery/snapshot-' + manifest.id + '.json', MAX_SNAPSHOT_BYTES, 2500, this.lifetime.signal);
+      if (typeof payload.text !== 'string' || payload.bytes.length > MAX_SNAPSHOT_BYTES) throw new MissingAsset();
       const snapshot: unknown = JSON.parse(payload.text);
       const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', payload.bytes))]
         .map(value => value.toString(16).padStart(2, '0')).join('');

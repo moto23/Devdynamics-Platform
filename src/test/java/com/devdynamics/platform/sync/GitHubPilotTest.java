@@ -37,13 +37,13 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 
 @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_TEST_JDBC_URL",
         matches = "jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/[a-zA-Z0-9_]+")
-@EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_RUN_GITHUB_PILOT", matches = "true")
 class GitHubPilotTest {
     private static final String REPO = "micrometer-metrics/micrometer";
     private static final int REQUEST_CEILING = 60;
     private static final int SLICE_REQUESTS = 9;
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_RUN_GITHUB_PILOT", matches = "true")
     void resumesLiveIncrementalTraversalAndExportsTheVerifiedDatabase() throws Exception {
         String schema = "devdynamics_pilot_" + UUID.randomUUID().toString().replace("-", "");
         var dataSource = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
@@ -134,6 +134,51 @@ class GitHubPilotTest {
             String output = System.getenv("DEVDYNAMICS_SNAPSHOT_OUTPUT");
             if (output != null && !output.isBlank()) Files.write(Path.of(output), bytes);
             System.out.printf("PILOT exported bytes=%d expiresAt=%s%n", bytes.length, snapshot.path("expiresAt").asText());
+        } finally {
+            jdbc.sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_REFRESH_PREVIEW", matches = "true")
+    void refreshOnlyTheDisposablePreviewSnapshot() throws Exception {
+        String schema = "devdynamics_preview_" + UUID.randomUUID().toString().replace("-", "");
+        var source = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
+                System.getenv("DEVDYNAMICS_TEST_DB_USER"), System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
+        var jdbc = JdbcClient.create(source);
+        var manager = new JdbcTransactionManager(source);
+        var write = new TransactionTemplate(manager);
+        var requests = new AtomicInteger();
+        var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            assertTrue(requests.incrementAndGet() <= SLICE_REQUESTS);
+            return execution.execute(request, body);
+        }), "");
+        var store = new SyncStore(jdbc, new SearchRevision(jdbc), mock(SyncMetrics.class));
+        try {
+            Flyway.configure().dataSource(source).schemas(schema).load().migrate();
+            long id = jdbc.sql("INSERT INTO tracked_repositories (full_name) VALUES (:name) RETURNING id")
+                    .param("name", REPO).query(Long.class).single();
+            store.publication(id, true);
+            store.policy(id, new SyncStore.Policy(null, 4, SLICE_REQUESTS, 7, 700, 120));
+            store.enqueue(id, true);
+            var worker = new RepositorySync(store, github);
+            for (int tick = 0; tick <= SLICE_REQUESTS && step(write, worker); tick++) {
+                // One atomic page per worker step.
+            }
+            var run = store.latest(id).orElseThrow();
+            assertEquals("SUCCEEDED", run.status(), run.error());
+            assertTrue(run.commitsInserted() > 0 && run.pullsInserted() > 0);
+            var json = JsonMapper.builder().findAndAddModules().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+            var read = new TransactionTemplate(manager);
+            read.setReadOnly(true);
+            read.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            byte[] bytes = read.execute(status -> new PublicSnapshot(jdbc, json).export());
+            assertNotNull(bytes);
+            var snapshot = json.readTree(bytes);
+            assertEquals(REPO, snapshot.at("/repositories/0/fullName").asText());
+            Files.write(Path.of(System.getenv("DEVDYNAMICS_SNAPSHOT_OUTPUT")), bytes);
+            System.out.printf("PREVIEW commits=%d pulls=%d requests=%d bytes=%d expiresAt=%s%n",
+                    run.commitsInserted(), run.pullsInserted(), requests.get(), bytes.length, snapshot.path("expiresAt").asText());
         } finally {
             jdbc.sql("DROP SCHEMA IF EXISTS " + schema + " CASCADE").update();
         }
