@@ -28,7 +28,8 @@ class SecurityConfig {
     private static final Pattern KEY = Pattern.compile("[!-~](?:[ -~]*[!-~])?");
     private static final String[] PUBLIC_DATA = {"/api/public/repositories", "/api/public/search",
             "/api/public/snapshot", "/api/public/analytics/summary", "/api/public/analytics/commit-trends",
-            "/api/public/analytics/pr-cycle-time"};
+            "/api/public/analytics/pr-cycle-time", "/api/public/analytics/atlas", "/api/public/analytics/constellation",
+            "/api/public/analytics/pr-intelligence", "/api/public/analytics/coverage"};
     private static final String[] PUBLIC_UI = { WorkspacePage.ROOT, WorkspacePage.REPOSITORIES, WorkspacePage.REPOSITORY,
             WorkspacePage.COMMITS, WorkspacePage.PULLS, WorkspacePage.CONTRIBUTORS, WorkspacePage.SEARCH,
             WorkspacePage.SYSTEM, "/index.html", "/workspace.json", "/*.js", "/*.css", "/media/*.woff2", "/favicon.ico",

@@ -30,6 +30,8 @@ class SearchStore {
             scope += " AND lower(c.login) = :contributor";
             params.put("contributor", filter.contributor());
         }
+        if (filter.startDate() != null) params.put("startDate", filter.startDate());
+        if (filter.endDate() != null) params.put("endDate", filter.endDate());
         if (filter.keyword() != null) {
             params.put("keyword", filter.keyword());
         }
@@ -45,7 +47,9 @@ class SearchStore {
     }
 
     private static String filtered(Activity type, String scope, Filter filter) {
-        return type.select() + scope + (filter.keyword() == null ? "" : " AND to_tsvector('simple', "
+        String dates = (filter.startDate() == null ? "" : " AND " + type.timestamp + " >= :startDate")
+                + (filter.endDate() == null ? "" : " AND " + type.timestamp + " <= :endDate");
+        return type.select() + scope + dates + (filter.keyword() == null ? "" : " AND to_tsvector('simple', "
                 + type.keywords + ") @@ plainto_tsquery('simple', :keyword)");
     }
 
@@ -85,7 +89,12 @@ class SearchStore {
         }
     }
 
-    record Filter(String keyword, String repository, String contributor, Activity type, boolean demo) {}
+    record Filter(String keyword, String repository, String contributor, Activity type, boolean demo,
+                  OffsetDateTime startDate, OffsetDateTime endDate) {
+        Filter(String keyword, String repository, String contributor, Activity type, boolean demo) {
+            this(keyword, repository, contributor, type, demo, null, null);
+        }
+    }
 
     record Document(long rowId, long repositoryId, String repository, String contributor, boolean demo, String type,
                     String reference, String title, OffsetDateTime occurredAt) {

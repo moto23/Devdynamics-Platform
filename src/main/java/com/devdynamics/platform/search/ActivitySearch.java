@@ -1,6 +1,7 @@
 package com.devdynamics.platform.search;
 
 import java.io.IOException;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 
@@ -25,6 +26,14 @@ class ActivitySearch {
     }
 
     SearchPage search(String q, String repository, String contributor, String type, boolean demo, int page, int size) {
+        return search(q, repository, contributor, type, demo, page, size, null, null);
+    }
+
+    SearchPage search(String q, String repository, String contributor, String type, boolean demo, int page, int size,
+                      OffsetDateTime startDate, OffsetDateTime endDate) {
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startDate must be at or before endDate.");
+        }
         long offset = (long) page * size;
         if (offset >= MAX_WINDOW) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Search is limited to the first 10,000 matches.");
@@ -35,7 +44,7 @@ class ActivitySearch {
             case "pull-request" -> Activity.PULL_REQUEST;
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use type commit or pull-request.");
         };
-        var filter = new Filter(blankToNull(q), lower(repository), lower(contributor), activity, demo);
+        var filter = new Filter(blankToNull(q), lower(repository), lower(contributor), activity, demo, startDate, endDate);
         int limit = Math.min(size + 1, MAX_WINDOW - (int) offset);
         var elastic = index.getIfAvailable();
         if (elastic != null) {

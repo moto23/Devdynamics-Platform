@@ -44,6 +44,18 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Start isolated Elasticsearch 8.19.26
+        if: contains(github.event.head_commit.message, '[search integration]')
+        run: |
+          docker run --detach --rm --name devdynamics-search -p 127.0.0.1:9200:9200 \
+            -e discovery.type=single-node -e xpack.security.enabled=false -e node.store.allow_mmap=false \
+            -e ES_JAVA_OPTS="-Xms512m -Xmx512m" docker.elastic.co/elasticsearch/elasticsearch:8.19.26
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail --max-time 3 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=1s' >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          docker logs --tail 30 devdynamics-search
+          exit 1
       - name: Verify migrations, data boundaries, security and bounded pilot
         run: |
           sh ./mvnw -v || sh ./mvnw -v
@@ -53,16 +65,21 @@ jobs:
           DEVDYNAMICS_TEST_DB_USER: devdynamics_test
           DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
           DEVDYNAMICS_RUN_GITHUB_PILOT: ${{ contains(github.event.head_commit.message, '[github pilot]') }}
-          DEVDYNAMICS_REFRESH_PREVIEW: ${{ inputs.snapshot_preview || contains(github.event.head_commit.message, '[snapshot preview]') }}
+          DEVDYNAMICS_REFRESH_PREVIEW: ${{ inputs.snapshot_preview || contains(github.event.head_commit.message, '[snapshot preview]') || contains(github.event.head_commit.message, '[genuine query sample]') }}
+          DEVDYNAMICS_GENUINE_QUERY_SAMPLE: ${{ contains(github.event.head_commit.message, '[genuine query sample]') }}
           DEVDYNAMICS_SNAPSHOT_OUTPUT: target/public-snapshot.json
           DEVDYNAMICS_SCALE_MODE: ${{ contains(github.event.head_commit.message, '[github scale]') && 'expansion' || '' }}
           DEVDYNAMICS_QUERY_BENCHMARK: ${{ contains(github.event.head_commit.message, '[query bench]') }}
+          DEVDYNAMICS_SEARCH_INTEGRATION: ${{ contains(github.event.head_commit.message, '[search integration]') }}
       - name: Retain query benchmark
         if: contains(github.event.head_commit.message, '[query bench]')
         uses: actions/upload-artifact@v4
         with:
           name: postgres-query-benchmark
-          path: target/postgres-query-benchmark.json
+          path: |
+            target/postgres-query-benchmark.json
+            target/search-http-integration.json
+            target/genuine-query-benchmark.json
           if-no-files-found: error
           retention-days: 1
       - uses: actions/setup-node@v4

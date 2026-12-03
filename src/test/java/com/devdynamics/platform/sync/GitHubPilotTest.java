@@ -15,6 +15,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -30,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 import com.devdynamics.platform.analytics.PublicSnapshot;
+import com.devdynamics.platform.analytics.QueryMeasurements;
 import com.devdynamics.platform.search.SearchRevision;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -142,6 +144,7 @@ class GitHubPilotTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_REFRESH_PREVIEW", matches = "true")
     void refreshOnlyTheDisposablePreviewSnapshot() throws Exception {
+        boolean benchmark = "true".equals(System.getenv("DEVDYNAMICS_GENUINE_QUERY_SAMPLE"));
         String schema = "devdynamics_preview_" + UUID.randomUUID().toString().replace("-", "");
         var source = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
                 System.getenv("DEVDYNAMICS_TEST_DB_USER"), System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
@@ -155,7 +158,9 @@ class GitHubPilotTest {
         }), "");
         var store = new SyncStore(jdbc, new SearchRevision(jdbc), mock(SyncMetrics.class));
         try {
-            Flyway.configure().dataSource(source).schemas(schema).load().migrate();
+            var config = Flyway.configure().dataSource(source).schemas(schema);
+            if (benchmark) config.target("6");
+            config.load().migrate();
             long id = jdbc.sql("INSERT INTO tracked_repositories (full_name) VALUES (:name) RETURNING id")
                     .param("name", REPO).query(Long.class).single();
             store.publication(id, true);
@@ -176,7 +181,36 @@ class GitHubPilotTest {
             assertNotNull(bytes);
             var snapshot = json.readTree(bytes);
             assertEquals(REPO, snapshot.at("/repositories/0/fullName").asText());
-            Files.write(Path.of(System.getenv("DEVDYNAMICS_SNAPSHOT_OUTPUT")), bytes);
+            if (benchmark) {
+                var queries = Map.of("commits-head", """
+                        SELECT a.id, a.committed_at FROM commits a JOIN public_github_repositories p
+                          ON p.id = a.repository_id AND p.publication_epoch = a.publication_epoch
+                        ORDER BY a.committed_at DESC, a.id DESC LIMIT 25
+                        """, "pulls-head", """
+                        SELECT a.id, a.updated_at FROM pull_requests a JOIN public_github_repositories p
+                          ON p.id = a.repository_id AND p.publication_epoch = a.publication_epoch
+                        ORDER BY a.updated_at DESC, a.id DESC LIMIT 25
+                        """);
+                var evidence = new LinkedHashMap<String, Object>();
+                evidence.put("dataset", Map.of("repository", REPO, "requestStart", run.commitsWindowStartUtc(),
+                        "requestEnd", run.windowEndUtc(), "commits", run.commitsInserted(), "pulls", run.pullsInserted(),
+                        "requests", requests.get()));
+                evidence.put("warmup", QueryMeasurements.WARMUP);
+                evidence.put("samplesPerQuery", QueryMeasurements.SAMPLES);
+                evidence.put("concurrency", 1);
+                try (var connection = source.getConnection(); var statement = connection.createStatement()) {
+                    statement.execute("ANALYZE");
+                    evidence.put("before", QueryMeasurements.measure(statement, queries, "genuine-V6"));
+                    Flyway.configure().dataSource(source).schemas(schema).load().migrate();
+                    statement.execute("ANALYZE");
+                    evidence.put("after", QueryMeasurements.measure(statement, queries, "genuine-V7"));
+                }
+                Files.write(Path.of("target/genuine-query-benchmark.json"),
+                        json.writerWithDefaultPrettyPrinter().writeValueAsBytes(evidence));
+                System.out.println("GENUINE_DATASET " + json.writeValueAsString(evidence.get("dataset")));
+            } else {
+                Files.write(Path.of(System.getenv("DEVDYNAMICS_SNAPSHOT_OUTPUT")), bytes);
+            }
             System.out.printf("PREVIEW commits=%d pulls=%d requests=%d bytes=%d expiresAt=%s%n",
                     run.commitsInserted(), run.pullsInserted(), requests.get(), bytes.length, snapshot.path("expiresAt").asText());
         } finally {

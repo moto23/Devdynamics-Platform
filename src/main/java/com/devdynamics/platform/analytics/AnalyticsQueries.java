@@ -21,11 +21,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 class AnalyticsQueries {
     private static final String HOURS = "extract(epoch FROM a.merged_at - a.created_at) / 3600";
-    private static final String COMMITS = """
+    static final String COMMITS = """
              FROM commits a JOIN tracked_repositories r ON r.id = a.repository_id
              LEFT JOIN contributors c ON c.id = a.contributor_id
             """;
-    private static final String PULLS = """
+    static final String PULLS = """
              FROM pull_requests a JOIN tracked_repositories r ON r.id = a.repository_id
              LEFT JOIN contributors c ON c.id = a.contributor_id
             """;
@@ -182,7 +182,7 @@ class AnalyticsQueries {
         return scope(filters, date, false);
     }
 
-    private static Scope scope(Filters filters, String date, boolean publicOnly) {
+    static Scope scope(Filters filters, String date, boolean publicOnly) {
         if (filters.startDate() != null && filters.endDate() != null && filters.startDate().isAfter(filters.endDate())) {
             throw badRequest("startDate must be at or before endDate.");
         }
@@ -275,7 +275,7 @@ class AnalyticsQueries {
 
     record Filters(Instant startDate, Instant endDate, String repository, String contributor, Boolean excludeBots,
                    Boolean demo) {}
-    private record Scope(String where, Map<String, Object> params) {}
+    record Scope(String where, Map<String, Object> params) {}
     private record Cursor(OffsetDateTime date, long id) {
         String serialize(String type) {
             return type + "|" + date + "|" + id;

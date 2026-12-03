@@ -87,6 +87,11 @@ class ElasticActivityIndex {
         if (filter.type() != null) {
             terms.addObject().putObject("term").put("type", filter.type().name);
         }
+        if (filter.startDate() != null || filter.endDate() != null) {
+            var range = terms.addObject().putObject("range").putObject("occurredAt");
+            if (filter.startDate() != null) range.put("gte", filter.startDate().toInstant().toString());
+            if (filter.endDate() != null) range.put("lte", filter.endDate().toInstant().toString());
+        }
         if (filter.keyword() != null) {
             var keyword = bool.putArray("must").addObject().putObject("multi_match")
                     .put("query", filter.keyword()).put("operator", "and").put("type", "cross_fields");

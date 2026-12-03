@@ -4,8 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,8 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_TEST_JDBC_URL",
         matches = "jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/[a-zA-Z0-9_]+")
 class PostgresQueryBenchmarkTest {
-    private static final int WARMUP = 10;
-    private static final int SAMPLES = 100;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String COMMIT_WINDOW = "a.committed_at BETWEEN '2026-01-15' AND '2026-01-22'";
     private static final String PR_WINDOW = "a.merged_at BETWEEN '2026-01-15' AND '2026-01-22'";
@@ -58,8 +54,8 @@ class PostgresQueryBenchmarkTest {
                     .query(Long.class).single());
             var report = new LinkedHashMap<String, Object>();
             report.put("dataset", "phase3b-fixture-v1: 24000 commits, 12000 PRs, six repositories, 300 contributors");
-            report.put("warmup", WARMUP);
-            report.put("samplesPerQuery", SAMPLES);
+            report.put("warmup", QueryMeasurements.WARMUP);
+            report.put("samplesPerQuery", QueryMeasurements.SAMPLES);
             report.put("concurrency", 1);
             try (var connection = source.getConnection(); var statement = connection.createStatement()) {
                 statement.execute("SET TIME ZONE 'UTC'");
@@ -103,42 +99,6 @@ class PostgresQueryBenchmarkTest {
                 + " @@ plainto_tsquery('simple', 'scheduler reconcile') ORDER BY a.committed_at DESC, a.id DESC LIMIT 25");
         queries.put("eligibility", "SELECT full_name FROM public_github_repositories ORDER BY full_name LIMIT 25");
         queries.put("write-200", WRITE);
-        var result = new LinkedHashMap<String, Object>();
-        result.put("schemaVersion", version);
-        try (var rs = statement.executeQuery("""
-                SELECT pg_database_size(current_database()),
-                       pg_indexes_size('commits') + pg_indexes_size('pull_requests') + pg_indexes_size('contributors'),
-                       pg_table_size('commits') + pg_table_size('pull_requests') + pg_table_size('contributors')
-                """)) {
-            rs.next();
-            result.put("databaseBytes", rs.getLong(1));
-            result.put("indexBytes", rs.getLong(2));
-            result.put("tableBytes", rs.getLong(3));
-        }
-        var summaries = new LinkedHashMap<String, Object>();
-        for (var query : queries.entrySet()) {
-            var times = new ArrayList<Double>();
-            com.fasterxml.jackson.databind.JsonNode plan = null;
-            boolean write = query.getKey().equals("write-200");
-            for (int i = 0; i < WARMUP + SAMPLES; i++) {
-                // Roll back each batch. A fresh physical rewrite precedes the next schema measurement.
-                if (write) statement.execute("BEGIN");
-                try (var rows = statement.executeQuery("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + query.getValue())) {
-                    rows.next();
-                    plan = JSON.readTree(rows.getString(1)).get(0);
-                    if (i >= WARMUP) times.add(plan.required("Execution Time").doubleValue());
-                } finally {
-                    if (write) statement.execute("ROLLBACK");
-                }
-            }
-            Collections.sort(times);
-            var timing = Map.of("p50Ms", times.get(49), "p95Ms", times.get(94), "p99Ms", times.get(98), "errors", 0);
-            System.out.println("QUERY_BENCH " + version + " " + query.getKey() + " " + JSON.writeValueAsString(timing));
-            summaries.put(query.getKey(), Map.of("timing", timing, "plan", plan));
-        }
-        result.put("queries", summaries);
-        System.out.println("QUERY_STORAGE " + version + " " + JSON.writeValueAsString(
-                Map.of("databaseBytes", result.get("databaseBytes"), "indexBytes", result.get("indexBytes"), "tableBytes", result.get("tableBytes"))));
-        return result;
+        return QueryMeasurements.measure(statement, queries, version);
     }
 }
