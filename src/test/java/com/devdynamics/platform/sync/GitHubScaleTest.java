@@ -39,7 +39,7 @@ class GitHubScaleTest {
                 new Candidate("spring-projects/spring-framework", 14), new Candidate("angular/angular", 10),
                 new Candidate("micrometer-metrics/micrometer", 21), new Candidate("prometheus/prometheus", 14),
                 new Candidate("grafana/grafana", 5));
-        try (var lab = new Lab(40)) {
+        try (var lab = new Lab(40, "")) {
             var entries = new ArrayList<Map<String, Object>>();
             Instant started = Instant.now();
             for (var candidate : candidates) {
@@ -104,7 +104,8 @@ class GitHubScaleTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_SCALE_MODE", matches = "comparison")
     void comparesRealPullPassesOverOneFrozenWindow() throws Exception {
-        try (var lab = new Lab(60)) {
+        String token = System.getenv().getOrDefault("DEVDYNAMICS_SCALE_READ_TOKEN", "");
+        try (var lab = new Lab(60, token)) {
             long id = lab.repository("micrometer-metrics/micrometer");
             var prior = OffsetDateTime.now(ZoneOffset.UTC).minusDays(4).withNano(0);
             lab.jdbc.sql("UPDATE tracked_repositories SET pulls_synced_through = :prior WHERE id = :id")
@@ -171,7 +172,7 @@ class GitHubScaleTest {
         private final AtomicInteger requests = new AtomicInteger();
         private RepositorySync worker;
 
-        Lab(int ceiling) {
+        Lab(int ceiling, String token) {
             var source = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
                     System.getenv("DEVDYNAMICS_TEST_DB_USER"), System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
             Flyway.configure().dataSource(source).schemas(schema).load().migrate();
@@ -179,9 +180,9 @@ class GitHubScaleTest {
             tx = new TransactionTemplate(new JdbcTransactionManager(source));
             store = new SyncStore(jdbc, new SearchRevision(jdbc), mock(SyncMetrics.class));
             github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
-                assertTrue(requests.incrementAndGet() <= ceiling, "Anonymous request ceiling");
+                assertTrue(requests.incrementAndGet() <= ceiling, "GitHub request ceiling");
                 return execution.execute(request, body);
-            }), "", new GitHubQuota(jdbc));
+            }), token, new GitHubQuota(jdbc));
             worker = new RepositorySync(store, github);
         }
 

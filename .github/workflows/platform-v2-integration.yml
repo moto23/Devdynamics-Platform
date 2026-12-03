@@ -45,7 +45,9 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Verify migrations, data boundaries, security and bounded pilot
-        run: sh ./mvnw -B -ntp verify
+        run: |
+          sh ./mvnw -v || sh ./mvnw -v
+          sh ./mvnw -B -ntp verify
         env:
           DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
           DEVDYNAMICS_TEST_DB_USER: devdynamics_test
@@ -115,13 +117,16 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Compare real pull feeds with an independent anonymous request window
-        run: sh ./mvnw -B -ntp -Dtest=GitHubScaleTest test
+      - name: Compare real pull feeds under an independent read-only request budget
+        run: |
+          sh ./mvnw -v || sh ./mvnw -v
+          sh ./mvnw -B -ntp -Dtest=GitHubScaleTest test
         env:
           DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
           DEVDYNAMICS_TEST_DB_USER: devdynamics_test
           DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
           DEVDYNAMICS_SCALE_MODE: comparison
+          DEVDYNAMICS_SCALE_READ_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: github-pull-comparison
