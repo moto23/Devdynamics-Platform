@@ -66,6 +66,12 @@ class SyncController {
         return sync.queue(repositoryId, true);
     }
 
+    @PostMapping("/recent")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    RunView recent(@PathVariable @Positive long repositoryId) {
+        return sync.queueRecent(repositoryId);
+    }
+
     @PostMapping("/pause")
     RunView pause(@PathVariable @Positive long repositoryId) {
         return sync.pause(repositoryId, true);

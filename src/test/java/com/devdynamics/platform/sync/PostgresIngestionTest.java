@@ -2,6 +2,7 @@ package com.devdynamics.platform.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
@@ -39,6 +40,13 @@ class PostgresIngestionTest {
             store.publication(id, true);
             store.verifyPublication(id, 1);
             assertEquals(1, publicRepositories(jdbc));
+            var governor = new GitHubQuota(jdbc);
+            jdbc.sql("INSERT INTO github_core_budget VALUES ('anonymous', 5, now() + interval '40 minutes')").update();
+            assertThrows(GitHubQuota.Deferred.class, () -> governor.reserve(false, false));
+            governor.reserve(false, true);
+            governor.reserve(true, false);
+            assertEquals(4, jdbc.sql("SELECT remaining FROM github_core_budget WHERE credential_scope = 'anonymous'")
+                    .query(Integer.class).single());
             jdbc.sql("UPDATE tracked_repositories SET private_repository = true WHERE id = :id").param("id", id).update();
             assertEquals(0, publicRepositories(jdbc));
             jdbc.sql("UPDATE tracked_repositories SET private_repository = false WHERE id = :id").param("id", id).update();
@@ -59,6 +67,10 @@ class PostgresIngestionTest {
                     pull.createdAt(), pull.updatedAt().plusSeconds(120), null, pull.updatedAt().plusSeconds(120), null);
             assertEquals(1, store.savePulls(id, List.of(edited), 1L).pullsUpdated());
             assertEquals(0, store.savePulls(id, List.of(pull), 1L).pullsUpdated());
+            var tied = new GitHubClient.PullRequest("10", 1, "Stale same-second response", "open", null,
+                    pull.createdAt(), edited.updatedAt(), null, null, null);
+            assertEquals(0, store.savePulls(id, List.of(tied), 1L).pullsUpdated());
+            assertEquals("closed", jdbc.sql("SELECT state FROM pull_requests").query(String.class).single());
             assertEquals(1, jdbc.sql("SELECT count(*) FROM pull_requests").query(Integer.class).single());
             assertEquals(0, jdbc.sql("SELECT count(*) FROM commits WHERE author_email IS NOT NULL")
                     .query(Integer.class).single());

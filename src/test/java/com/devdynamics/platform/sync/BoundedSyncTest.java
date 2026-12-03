@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
@@ -79,7 +80,7 @@ class BoundedSyncTest {
     void publicationVisibilityRequiresAnonymousMetadataAndRevokesOnLostAccess() {
         var approved = new SyncStore.PublicationCheck(23, "owner/project", "23", 7);
         when(store.duePublicationCheck()).thenReturn(Optional.of(approved), Optional.of(approved));
-        when(github.metadata("owner/project", true)).thenReturn(new GitHubClient.Fetched<>(
+        when(github.visibility("owner/project")).thenReturn(new GitHubClient.Fetched<>(
                 new GitHubClient.Metadata("23", null, null, "main", false), null))
                 .thenThrow(new GitHubClient.Failure("Not found.", null, false, true));
         worker.refreshPublication();
@@ -87,6 +88,23 @@ class BoundedSyncTest {
         worker.refreshPublication();
         verify(store).revokeObservedPublication(23);
         verify(github, never()).metadata("owner/project", false);
+    }
+
+    @Test
+    void aReplacementWorkerRewindsTheMovingPullFeedWithoutCompletingTheWatermark() {
+        URI first = URI.create("https://api.github.com/repositories/23/pulls?sort=updated&per_page=25");
+        Instant start = END.minusSeconds(3600);
+        var resumed = new Job(1, 23, Phase.RECENT_PULLS, NEXT.toString(), END, 0, "owner/project", true,
+                null, start, new Plan(false, null, 30, 9, 7, 25, 300, null, 3, 0, 0),
+                "23", 1L, true, null, start, true, UUID.randomUUID());
+        when(store.next()).thenReturn(Optional.of(resumed));
+        when(github.recentPullsUrl("23", 25)).thenReturn(first);
+        when(github.recentPulls(first, start, END, true)).thenReturn(new GitHubClient.Page<>(List.of(), null, null));
+        when(store.savePulls(23, List.of(), 1L)).thenReturn(Counts.NONE);
+        assertTrue(worker.processNext());
+        verify(store).finishRecent(resumed, false, Counts.NONE, null);
+        verify(store, never()).completeFeed(resumed);
+        verify(github, never()).recentPulls(NEXT, start, END, true);
     }
 
     private static Job job(Plan plan) {

@@ -20,6 +20,26 @@ import org.springframework.web.client.RestClient;
 
 class GitHubClientTest {
     @Test
+    void updatedOrderIncludesLowerBoundaryTiesAndDefersEditsAfterTheFrozenWindow() {
+        var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            assertTrue(request.getURI().getQuery().contains("sort=updated&direction=desc"));
+            var response = json(HttpStatus.OK, """
+                    [{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-09T00:00:00Z"},
+                     {"id":9,"number":7,"title":"Boundary","state":"open","created_at":"2026-01-01T00:00:00Z",
+                      "updated_at":"2026-01-07T00:00:00Z","merged_at":null}]
+                    """);
+            response.getHeaders().set(HttpHeaders.LINK,
+                    "<https://api.github.com/repositories/23/pulls?sort=updated&page=2>; rel=\"next\"");
+            return response;
+        }), "");
+        var result = github.recentPulls(github.recentPullsUrl("23", 100), Instant.parse("2026-01-07T00:00:00Z"),
+                Instant.parse("2026-01-08T00:00:00Z"), true);
+        assertEquals(1, result.items().size());
+        assertEquals(7, result.items().getFirst().number());
+        assertNotNull(result.next(), "equal timestamps can extend into the next page");
+    }
+
+    @Test
     void conditionalMetadataKeepsCredentialScopesSeparateAndReusesOnlyItsOwnResponse() {
         var requests = new AtomicInteger();
         var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {

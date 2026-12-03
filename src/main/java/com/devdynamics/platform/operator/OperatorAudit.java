@@ -75,6 +75,7 @@ class MutationAuditConfig implements WebMvcConfigurer {
                     case "DELETE /{id}" -> OperatorAudit.Action.REMOVE;
                     case "PUT /{id}/sync/policy" -> OperatorAudit.Action.BACKFILL_SETTINGS;
                     case "POST /{id}/sync" -> OperatorAudit.Action.SYNC;
+                    case "POST /{id}/sync/recent" -> OperatorAudit.Action.SYNC;
                     case "POST /{id}/sync/backfill" -> OperatorAudit.Action.BACKFILL;
                     case "POST /{id}/sync/pause" -> OperatorAudit.Action.PAUSE;
                     case "POST /{id}/sync/resume" -> OperatorAudit.Action.RESUME;

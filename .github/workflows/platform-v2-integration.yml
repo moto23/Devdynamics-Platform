@@ -53,12 +53,15 @@ jobs:
           DEVDYNAMICS_RUN_GITHUB_PILOT: ${{ contains(github.event.head_commit.message, '[github pilot]') }}
           DEVDYNAMICS_REFRESH_PREVIEW: ${{ inputs.snapshot_preview || contains(github.event.head_commit.message, '[snapshot preview]') }}
           DEVDYNAMICS_SNAPSHOT_OUTPUT: target/public-snapshot.json
+          DEVDYNAMICS_SCALE_MODE: ${{ contains(github.event.head_commit.message, '[github scale]') && 'expansion' || '' }}
       - uses: actions/setup-node@v4
+        if: "!contains(github.event.head_commit.message, '[github scale]')"
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Build Angular
+        if: "!contains(github.event.head_commit.message, '[github scale]')"
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
@@ -76,5 +79,52 @@ jobs:
         with:
           name: devdynamics-snapshot-preview
           path: frontend/dist/static/browser/delivery/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Retain sanitized expansion measurements
+        if: contains(github.event.head_commit.message, '[github scale]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: github-expansion
+          path: target/github-expansion.json
+          if-no-files-found: error
+          retention-days: 1
+  compare-pull-feeds:
+    if: github.ref == 'refs/heads/feature/platform-v2' && contains(github.event.head_commit.message, '[github scale]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: devdynamics_test
+          POSTGRES_USER: devdynamics_test
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U devdynamics_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Compare real pull feeds with an independent anonymous request window
+        run: sh ./mvnw -B -ntp -Dtest=GitHubScaleTest test
+        env:
+          DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
+          DEVDYNAMICS_TEST_DB_USER: devdynamics_test
+          DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
+          DEVDYNAMICS_SCALE_MODE: comparison
+      - uses: actions/upload-artifact@v4
+        with:
+          name: github-pull-comparison
+          path: target/github-comparison.json
           if-no-files-found: error
           retention-days: 1

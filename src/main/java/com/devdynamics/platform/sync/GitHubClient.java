@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -30,14 +31,21 @@ class GitHubClient {
     private static final Pattern NEXT = Pattern.compile("<([^>]+)>\\s*;\\s*rel=\"next\"");
     private final RestClient client;
     private final String token;
+    private final GitHubQuota quota;
     // The worker is sequential. Bound the cache and key it by resource and credential scope.
     private final Map<ValidatorKey, Validator> validators = new LinkedHashMap<>(32, 0.75f, true);
 
     GitHubClient(RestClient.Builder builder, @Value("${GITHUB_TOKEN:}") String token) {
+        this(builder, token, null);
+    }
+
+    @Autowired
+    GitHubClient(RestClient.Builder builder, @Value("${GITHUB_TOKEN:}") String token, GitHubQuota quota) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(15));
         this.token = token;
+        this.quota = quota;
         client = builder.requestFactory(factory).defaultHeaders(headers -> {
             headers.set(HttpHeaders.ACCEPT, "application/vnd.github+json");
             headers.set(HttpHeaders.USER_AGENT, "DevDynamics-Platform");
@@ -50,7 +58,11 @@ class GitHubClient {
     }
 
     Fetched<Metadata> metadata(String fullName, boolean publicOnly) {
-        return validated(path(fullName, ""), publicOnly, false, this::parseMetadata);
+        return validated(path(fullName, ""), publicOnly, false, false, this::parseMetadata);
+    }
+
+    Fetched<Metadata> visibility(String fullName) {
+        return validated(path(fullName, ""), true, false, true, this::parseMetadata);
     }
 
     private Metadata parseMetadata(ResponseEntity<JsonNode> response) {
@@ -71,7 +83,7 @@ class GitHubClient {
     }
 
     Fetched<String> head(String repository, boolean publicOnly) {
-        return validated(path(repository, "/commits?per_page=1"), publicOnly, true, this::parseHead);
+        return validated(path(repository, "/commits?per_page=1"), publicOnly, true, false, this::parseHead);
     }
 
     private String parseHead(ResponseEntity<JsonNode> response) {
@@ -83,12 +95,12 @@ class GitHubClient {
     }
 
     @SuppressWarnings("unchecked") // Each URI has one parser and response type.
-    private <T> Fetched<T> validated(URI uri, boolean publicOnly, boolean allowEmpty,
+    private <T> Fetched<T> validated(URI uri, boolean publicOnly, boolean allowEmpty, boolean visibility,
                                      java.util.function.Function<ResponseEntity<JsonNode>, T> parse) {
         var key = new ValidatorKey(uri, publicOnly);
         Validator previous = validators.get(key);
-        var response = fetch(uri, allowEmpty, publicOnly, previous == null ? null : previous.etag());
-        Instant rate = rateLimit(response.getHeaders());
+        var response = fetch(uri, allowEmpty, publicOnly, previous == null ? null : previous.etag(), visibility);
+        Instant rate = responseRateLimit(response.getHeaders());
         if (response.getStatusCode().value() == 304 && previous != null) {
             return new Fetched<>((T) previous.value(), rate);
         }
@@ -125,6 +137,10 @@ class GitHubClient {
                 + (historical ? "desc" : "asc") + "&per_page=" + pageSize);
     }
 
+    URI recentPullsUrl(String repository, int pageSize) {
+        return path(repository, "/pulls?state=all&sort=updated&direction=desc&per_page=" + pageSize);
+    }
+
     Page<Commit> commits(URI uri) {
         return commits(uri, false);
     }
@@ -139,7 +155,7 @@ class GitHubClient {
                     required(commit, "message"), Instant.parse(required(author, "date")),
                     contributor(row.path("author")));
         }).toList();
-        return new Page<>(items, next(response), rateLimit(response.getHeaders()), rows.size());
+        return new Page<>(items, next(response), responseRateLimit(response.getHeaders()), rows.size());
     }
 
     Page<PullRequest> pulls(URI uri, Instant since, Instant windowEnd) {
@@ -148,9 +164,19 @@ class GitHubClient {
 
     Page<PullRequest> pulls(URI uri, Instant since, Instant windowEnd, boolean publicOnly, boolean bounded,
                             boolean historical) {
+        return pullPage(uri, since, windowEnd, publicOnly, bounded, historical, false);
+    }
+
+    Page<PullRequest> recentPulls(URI uri, Instant since, Instant windowEnd, boolean publicOnly) {
+        return pullPage(uri, since, windowEnd, publicOnly, true, false, true);
+    }
+
+    private Page<PullRequest> pullPage(URI uri, Instant since, Instant windowEnd, boolean publicOnly, boolean bounded,
+                                       boolean historical, boolean recent) {
         var response = fetch(uri, false, publicOnly, null);
         var rows = array(response);
         boolean complete = rows.stream().anyMatch(row -> {
+            if (recent) return Instant.parse(required(row, "updated_at")).isBefore(since);
             Instant created = Instant.parse(required(row, "created_at"));
             return historical ? created.isBefore(since) : created.isAfter(windowEnd);
         });
@@ -169,14 +195,21 @@ class GitHubClient {
                             Instant.parse(required(row, "created_at")), Instant.parse(required(row, "updated_at")),
                             instant(row, "merged_at"), instant(row, "closed_at"), contributor(row.path("user")));
                 }).toList();
-        return new Page<>(items, complete ? null : next(response), rateLimit(response.getHeaders()), rows.size());
+        return new Page<>(items, complete ? null : next(response), responseRateLimit(response.getHeaders()), rows.size());
     }
 
     private ResponseEntity<JsonNode> fetch(URI uri, boolean allowEmptyRepository, boolean publicOnly, String etag) {
+        return fetch(uri, allowEmptyRepository, publicOnly, etag, false);
+    }
+
+    private ResponseEntity<JsonNode> fetch(URI uri, boolean allowEmptyRepository, boolean publicOnly, String etag,
+                                           boolean visibility) {
         trusted(uri);
+        boolean authenticated = !publicOnly && !token.isBlank();
+        if (quota != null) quota.reserve(authenticated, visibility);
         try {
             var response = client.get().uri(uri).headers(headers -> {
-                if (!publicOnly && !token.isBlank()) {
+                if (authenticated) {
                     headers.setBearerAuth(token);
                 }
                 if (etag != null) {
@@ -185,6 +218,7 @@ class GitHubClient {
             }).retrieve()
                     .onStatus(status -> allowEmptyRepository && status.value() == 409, (request, ignored) -> {})
                     .toEntity(JsonNode.class);
+            if (quota != null) quota.observe(authenticated, response.getHeaders());
             if (response.getStatusCode().is3xxRedirection() && response.getStatusCode().value() != 304) {
                 throw new Failure("GitHub repository moved or is unavailable.", null, false, true);
             }
@@ -192,17 +226,29 @@ class GitHubClient {
         } catch (RestClientResponseException failure) {
             int status = failure.getStatusCode().value();
             HttpHeaders headers = failure.getResponseHeaders();
+            if (quota != null) quota.observe(authenticated, headers);
             Instant reset = rateLimit(headers);
             if (status == 429 || (status == 403 && (reset != null
                     || failure.getResponseBodyAsString().toLowerCase(java.util.Locale.ROOT)
                             .contains("secondary rate limit")))) {
-                throw new Failure("GitHub rate limit reached.", reset == null ? Instant.now().plusSeconds(60) : reset, false);
+                throw new Failure("GitHub rate limit reached.", reset == null ? Instant.now().plusSeconds(60) : reset, false,
+                        false, trackedPrimary(headers));
             }
             throw new Failure("GitHub returned HTTP " + status + ".", null, status >= 500,
                     status == 401 || status == 403 || status == 404 || status == 410 || status == 451);
         } catch (RestClientException failure) {
             throw new Failure("GitHub request failed.", null, true);
         }
+    }
+
+    private Instant responseRateLimit(HttpHeaders headers) {
+        return trackedPrimary(headers) ? null : rateLimit(headers);
+    }
+
+    private boolean trackedPrimary(HttpHeaders headers) {
+        return quota != null && headers != null && "core".equalsIgnoreCase(headers.getFirst("X-RateLimit-Resource"))
+                && "0".equals(headers.getFirst("X-RateLimit-Remaining")) && headers.getFirst(HttpHeaders.RETRY_AFTER) == null
+                && headers.getFirst("X-RateLimit-Reset") != null;
     }
 
     private static Instant rateLimit(HttpHeaders headers) {
@@ -315,6 +361,7 @@ class GitHubClient {
         final Instant retryAt;
         final boolean transientFailure;
         final boolean accessLost;
+        final boolean scopeLimited;
 
         Failure(String message) {
             this(message, null, false);
@@ -325,10 +372,15 @@ class GitHubClient {
         }
 
         Failure(String message, Instant retryAt, boolean transientFailure, boolean accessLost) {
+            this(message, retryAt, transientFailure, accessLost, false);
+        }
+
+        Failure(String message, Instant retryAt, boolean transientFailure, boolean accessLost, boolean scopeLimited) {
             super(message);
             this.retryAt = retryAt;
             this.transientFailure = transientFailure;
             this.accessLost = accessLost;
+            this.scopeLimited = scopeLimited;
         }
     }
 }

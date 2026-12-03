@@ -26,11 +26,13 @@ public class GitHubRepositoryVerifier {
             var metadata = response.value();
             return new VerifiedRepository(metadata.externalId(), metadata.defaultBranch(), metadata.privateRepo());
         } catch (GitHubClient.Failure failure) {
-            store.deferGitHubRequests(failure.retryAt);
+            if (!failure.scopeLimited) store.deferGitHubRequests(failure.retryAt);
             throw new ResponseStatusException(failure.retryAt != null || failure.transientFailure
                     ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNPROCESSABLE_ENTITY,
                     failure.accessLost ? "GitHub repository is unavailable or inaccessible."
                             : "GitHub could not verify the repository.");
+        } catch (GitHubQuota.Deferred deferred) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "GitHub verification is waiting for its request budget.");
         }
     }
 

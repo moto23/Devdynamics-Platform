@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -52,8 +53,12 @@ class SyncStore {
     private static final String DEDUPLICATE = " ON CONFLICT (repository_id) WHERE completed_at IS NULL DO NOTHING";
 
     int enqueue(long repositoryId, boolean backfill) {
+        return enqueue(repositoryId, backfill, backfill ? "backfill" : "manual");
+    }
+
+    int enqueue(long repositoryId, boolean backfill, String trigger) {
         return jdbc.sql(ENQUEUE + " AND r.id = :id" + DEDUPLICATE)
-                .param("trigger", backfill ? "backfill" : "manual").param("backfill", backfill)
+                .param("trigger", trigger).param("backfill", backfill)
                 .param("id", repositoryId).update();
     }
 
@@ -118,7 +123,7 @@ class SyncStore {
                     slice_requests = CASE WHEN :paused THEN slice_requests ELSE 0 END,
                     slice_pages = CASE WHEN :paused THEN slice_pages ELSE 0 END,
                     slice_records = CASE WHEN :paused THEN slice_records ELSE 0 END,
-                    attempts = CASE WHEN :paused THEN attempts ELSE 0 END, error = NULL
+                    attempts = CASE WHEN :paused THEN attempts ELSE 0 END, recent_worker = NULL, error = NULL
                 WHERE repository_id = :id AND completed_at IS NULL AND (status = 'PAUSED') <> :paused
                 """).param("id", id).param("status", paused ? "PAUSED" : "QUEUED").param("paused", paused).update();
     }
@@ -135,7 +140,8 @@ class SyncStore {
                     window_end AS window_end_utc, backfill,
                     requests_attempted, pages_committed, records_received, retries, failures,
                     commits_inserted, pulls_inserted, commits_updated, pulls_updated,
-                    commits_completed_at AS commits_completed_at_utc, pulls_completed_at AS pulls_completed_at_utc
+                    commits_completed_at AS commits_completed_at_utc, pulls_completed_at AS pulls_completed_at_utc,
+                    provisional_observed_at
                 FROM sync_runs WHERE repository_id = :id ORDER BY queued_at DESC, id DESC LIMIT 1
                 """).param("id", repositoryId).query(RunView.class).optional();
     }
@@ -151,6 +157,7 @@ class SyncStore {
                        s.backfill, s.history_start, s.lookback_days, s.request_budget, s.page_budget,
                        s.record_budget, s.execution_seconds, s.slice_started_at, s.slice_requests, s.slice_pages,
                        s.slice_records, s.publication_epoch, s.commits_window_start, s.pulls_window_start,
+                       s.triggered_by = 'recent' AS recent, s.recent_worker,
                        (r.publication_approved AND r.publication_epoch = s.publication_epoch) AS publication_current
                 FROM sync_runs s JOIN tracked_repositories r ON r.id = s.repository_id
                 WHERE s.completed_at IS NULL AND (
@@ -161,7 +168,7 @@ class SyncStore {
                         AND NOT EXISTS (SELECT 1 FROM tracked_repositories WHERE public_rate_limited_until > now())
                         AND NOT EXISTS (SELECT 1 FROM github_request_cooldown WHERE retry_at > now()))
                 )
-                ORDER BY s.retry_at, s.id LIMIT 1 FOR UPDATE OF r, s SKIP LOCKED
+                ORDER BY s.last_attempt_at NULLS FIRST, s.retry_at, s.id LIMIT 1 FOR UPDATE OF r, s SKIP LOCKED
                 """).query((rs, row) -> new Job(rs.getLong("id"), rs.getLong("repository_id"),
                         Phase.valueOf(rs.getString("phase")), rs.getString("next_url"), instant(rs, "window_end"),
                         rs.getInt("attempts"), rs.getString("full_name"), rs.getBoolean("active"),
@@ -172,7 +179,8 @@ class SyncStore {
                                 rs.getInt("slice_requests"), rs.getInt("slice_pages"), rs.getInt("slice_records")),
                         rs.getString("external_id"), rs.getObject("publication_epoch", Long.class),
                         rs.getBoolean("publication_current"), instant(rs, "commits_window_start"),
-                        instant(rs, "pulls_window_start"))).optional();
+                        instant(rs, "pulls_window_start"), rs.getBoolean("recent"),
+                        rs.getObject("recent_worker", UUID.class))).optional();
     }
 
     private boolean takeWorkerLock() {
@@ -246,8 +254,28 @@ class SyncStore {
         jdbc.sql("""
                 UPDATE sync_runs SET slice_started_at = coalesce(slice_started_at, clock_timestamp()),
                     slice_requests = slice_requests + 1, requests_attempted = requests_attempted + 1,
+                    last_attempt_at = clock_timestamp(),
                     started_at = coalesce(started_at, clock_timestamp()) WHERE id = :id
                 """).param("id", job.id()).update();
+    }
+
+    void deferReservedRequest(Job job, Instant retryAt) {
+        jdbc.sql("""
+                UPDATE sync_runs SET slice_requests = slice_requests - 1, requests_attempted = requests_attempted - 1,
+                    status = 'RATE_LIMITED', retry_at = :retry, error = 'Shared GitHub request reserve reached.',
+                    recent_worker = NULL, slice_started_at = NULL
+                WHERE id = :id
+                """)
+                .param("retry", timestamp(retryAt)).param("id", job.id()).update();
+    }
+
+    void recentWorker(Job job, UUID worker) {
+        jdbc.sql("UPDATE sync_runs SET recent_worker = :worker WHERE id = :id")
+                .param("worker", worker).param("id", job.id()).update();
+    }
+
+    void finishRecent(Job job, boolean partial, Counts counts, Instant rateLimit) {
+        progress(job, Phase.DONE, null, job.windowEnd(), rateLimit, counts, partial);
     }
 
     void countPage(Job job, int received) {
@@ -289,12 +317,20 @@ class SyncStore {
     }
 
     void progress(Job job, Phase phase, URI next, Instant windowEnd, Instant rateLimit, Counts counts) {
+        progress(job, phase, next, windowEnd, rateLimit, counts, false);
+    }
+
+    private void progress(Job job, Phase phase, URI next, Instant windowEnd, Instant rateLimit, Counts counts,
+                          boolean partial) {
         boolean done = phase == Phase.DONE;
+        String status = done ? job.recent() ? partial ? "PARTIAL" : "PROVISIONAL" : "SUCCEEDED"
+                : rateLimit != null ? "RATE_LIMITED" : "RUNNING";
         jdbc.sql("""
                 UPDATE sync_runs SET phase = :phase, next_url = :next, window_end = :windowEnd,
                     started_at = coalesce(started_at, now()), completed_at = CASE WHEN :done THEN clock_timestamp() END,
                     status = :status, retry_at = coalesce(:retry, now()), rate_limited_until = :retry,
                     truncated = :paused, attempts = 0, error = null,
+                    provisional_observed_at = CASE WHEN :provisional THEN :windowEnd ELSE provisional_observed_at END,
                     commits_ingested = commits_ingested + :commits, pulls_ingested = pulls_ingested + :pulls,
                     commits_inserted = commits_inserted + :commitsInserted, pulls_inserted = pulls_inserted + :pullsInserted,
                     commits_updated = commits_updated + :commitsUpdated, pulls_updated = pulls_updated + :pullsUpdated,
@@ -302,8 +338,8 @@ class SyncStore {
                 WHERE id = :id
                 """).param("id", job.id()).param("phase", phase.name()).param("next", next == null ? null : next.toString())
                 .param("windowEnd", timestamp(windowEnd)).param("done", done)
-                .param("status", done ? "SUCCEEDED" : rateLimit != null ? "RATE_LIMITED" : "RUNNING")
-                .param("retry", timestamp(rateLimit)).param("paused", !done && rateLimit != null)
+                .param("status", status).param("provisional", done && job.recent() && !partial)
+                .param("retry", timestamp(rateLimit)).param("paused", partial || (!done && rateLimit != null))
                 .param("commits", counts.commits()).param("pulls", counts.pulls())
                 .param("commitsInserted", counts.commitsInserted()).param("pullsInserted", counts.pullsInserted())
                 .param("commitsUpdated", counts.commitsUpdated()).param("pullsUpdated", counts.pullsUpdated())
@@ -314,7 +350,7 @@ class SyncStore {
         if (counts.commits() != 0 || counts.pulls() != 0) {
             metrics.pageCommitted(counts.commits(), counts.pulls());
         }
-        if (done) {
+        if (done && !job.recent()) {
             metrics.runCompleted(true, durationMs(job.id()));
         }
     }
@@ -326,7 +362,7 @@ class SyncStore {
                     retry_at = coalesce(:retry, now()),
                     rate_limited_until = CASE WHEN :limited THEN CAST(:retry AS timestamptz)
                                               ELSE rate_limited_until END,
-                    attempts = attempts + CASE WHEN :limited THEN 0 ELSE 1 END,
+                    attempts = attempts + CASE WHEN :limited THEN 0 ELSE 1 END, recent_worker = NULL,
                     retries = retries + CASE WHEN :status IN ('RATE_LIMITED', 'RETRYING', 'PAUSED') THEN 1 ELSE 0 END,
                     failures = failures + CASE WHEN :status IN ('RETRYING', 'FAILED', 'PAUSED') THEN 1 ELSE 0 END
                 WHERE id = :id
@@ -413,7 +449,9 @@ class SyncStore {
                             title = :title, state = :state, author_login = :author, updated_at = :updated,
                             merged_at = :merged, closed_at = :closed, publication_epoch = :epoch
                         WHERE repository_id = :repo AND number = :number AND NOT EXISTS (SELECT 1 FROM inserted)
-                          AND :updated >= updated_at
+                          AND (:updated > updated_at OR (:updated = updated_at
+                            AND ROW(:title, :state, :author, :merged, :closed) IS NOT DISTINCT FROM
+                                ROW(title, state, author_login, merged_at, closed_at)))
                           AND (ROW(coalesce(:contributor, contributor_id), :title, :state, :author,
                                    :updated, :merged, :closed) IS DISTINCT FROM
                                ROW(contributor_id, title, state, author_login, updated_at, merged_at, closed_at)
@@ -495,7 +533,7 @@ class SyncStore {
         return value == null ? null : value.toInstant();
     }
 
-    enum Phase { METADATA, HEAD, COMMITS, PULLS, DONE }
+    enum Phase { METADATA, HEAD, COMMITS, PULLS, RECENT_PULLS, DONE }
     record Target(long id, String fullName, String provider, boolean active, boolean verifiedPublic) {}
     record PublicationCheck(long id, String fullName, String externalId, long publicationEpoch) {}
     record StatusView(boolean publicationApproved, OffsetDateTime publicVerifiedAt, Integer syncIntervalMinutes,
@@ -510,7 +548,15 @@ class SyncStore {
     record Job(long id, long repositoryId, Phase phase, String nextUrl, Instant windowEnd, int attempts,
                String fullName, boolean active, Instant commitsSyncedThrough, Instant pullsSyncedThrough,
                Plan plan, String externalId, Long publicationEpoch, boolean publicationCurrent,
-               Instant commitsWindowStart, Instant pullsWindowStart) {
+               Instant commitsWindowStart, Instant pullsWindowStart, boolean recent, UUID recentWorker) {
+        Job(long id, long repositoryId, Phase phase, String nextUrl, Instant windowEnd, int attempts,
+            String fullName, boolean active, Instant commitsSyncedThrough, Instant pullsSyncedThrough,
+            Plan plan, String externalId, Long publicationEpoch, boolean publicationCurrent,
+            Instant commitsWindowStart, Instant pullsWindowStart) {
+            this(id, repositoryId, phase, nextUrl, windowEnd, attempts, fullName, active, commitsSyncedThrough,
+                    pullsSyncedThrough, plan, externalId, publicationEpoch, publicationCurrent, commitsWindowStart,
+                    pullsWindowStart, false, null);
+        }
         Job(long id, long repositoryId, Phase phase, String nextUrl, Instant windowEnd, int attempts,
             String fullName, boolean active, Instant commitsSyncedThrough, Instant pullsSyncedThrough) {
             this(id, repositoryId, phase, nextUrl, windowEnd, attempts, fullName, active, commitsSyncedThrough,
@@ -532,7 +578,7 @@ class SyncStore {
                    long requestsAttempted, long pagesCommitted,
                    long recordsReceived, long retries, long failures, long commitsInserted, long pullsInserted,
                    long commitsUpdated, long pullsUpdated, OffsetDateTime commitsCompletedAtUtc,
-                   OffsetDateTime pullsCompletedAtUtc) {}
+                   OffsetDateTime pullsCompletedAtUtc, OffsetDateTime provisionalObservedAt) {}
     private record ResolvedContributors(HashMap<String, Long> ids, int added) {
         Long id(Contributor contributor) {
             return contributor == null ? null : ids.get(contributor.externalId());
