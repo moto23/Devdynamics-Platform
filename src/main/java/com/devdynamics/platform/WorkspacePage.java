@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 
 @Controller
 class WorkspacePage {
+    static final String DASHBOARD = "/dashboard";
     static final String ROOT = "/";
     static final String REPOSITORIES = "/repositories";
     static final String REPOSITORY = "/repositories/{id:[0-9]+}";
@@ -14,7 +15,7 @@ class WorkspacePage {
     static final String SEARCH = "/search";
     static final String SYSTEM = "/system";
 
-    @GetMapping({ROOT, REPOSITORIES, REPOSITORY, COMMITS, PULLS, CONTRIBUTORS, SEARCH, SYSTEM, "/operator"})
+    @GetMapping({ROOT, DASHBOARD, REPOSITORIES, REPOSITORY, COMMITS, PULLS, CONTRIBUTORS, SEARCH, SYSTEM, "/operator"})
     String shell() {
         return "forward:/index.html";
     }

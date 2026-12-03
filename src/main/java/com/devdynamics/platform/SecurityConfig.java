@@ -30,7 +30,7 @@ class SecurityConfig {
             "/api/public/snapshot", "/api/public/analytics/summary", "/api/public/analytics/commit-trends",
             "/api/public/analytics/pr-cycle-time", "/api/public/analytics/atlas", "/api/public/analytics/constellation",
             "/api/public/analytics/pr-intelligence", "/api/public/analytics/coverage", "/api/public/operations"};
-    private static final String[] PUBLIC_UI = { WorkspacePage.ROOT, WorkspacePage.REPOSITORIES, WorkspacePage.REPOSITORY,
+    private static final String[] PUBLIC_UI = { WorkspacePage.ROOT, WorkspacePage.DASHBOARD, "/media/flow-study.svg", WorkspacePage.REPOSITORIES, WorkspacePage.REPOSITORY,
             WorkspacePage.COMMITS, WorkspacePage.PULLS, WorkspacePage.CONTRIBUTORS, WorkspacePage.SEARCH,
             WorkspacePage.SYSTEM, "/index.html", "/workspace.json", "/*.js", "/*.css", "/media/*.woff2", "/favicon.ico",
             "/third-party/manrope-OFL.txt", "/third-party/licenses.txt" };

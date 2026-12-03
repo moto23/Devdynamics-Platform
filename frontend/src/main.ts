@@ -1,33 +1,33 @@
 import { Component, inject, signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { NavigationEnd, Router, RouterLink, RouterOutlet, provideRouter } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet, provideRouter, withInMemoryScrolling } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs';
 import { Api } from './api';
 import { Icon } from './icon';
-import { Desk } from './desk';
+import { Theme, ThemeButton } from './theme';
 import { staticDelivery } from './delivery-mode';
 
 const links = [
-  { name: 'Overview', icon: 'overview', path: '' },
+  { name: 'Overview', icon: 'overview', path: 'dashboard' },
   { name: 'Repositories', icon: 'repositories', path: 'repositories' },
-  { name: 'Commits', icon: 'commits', path: 'commits' },
-  { name: 'Pull requests', icon: 'pulls', path: 'pulls' },
-  { name: 'Contributors', icon: 'contributors', path: 'contributors' },
+  { name: 'Activity atlas', icon: 'commits', path: 'commits' },
+  { name: 'PR intelligence', icon: 'pulls', path: 'pulls' },
+  { name: 'Contributor constellation', icon: 'contributors', path: 'contributors' },
   { name: 'Search', icon: 'search', path: 'search' },
-  { name: 'System health', icon: 'system', path: 'system' },
+  { name: 'Operations', icon: 'system', path: 'system' },
 ];
 
 @Component({
-  selector: 'dd-app',
-  imports: [RouterOutlet, RouterLink, Icon],
+  selector: 'dd-workspace',
+  imports: [RouterOutlet, RouterLink, Icon, ThemeButton],
   template: `
-    <a class="skip" href="#main">Skip to content</a>
+
     <div class="app-shell">
       <aside class="rail" [class.open]="open()">
-        <a class="wordmark" routerLink="/" [queryParams]="workspace()" aria-label="DevDynamics overview">
-          <span class="brand-mark"><dd-icon name="brand" /></span><div>DevDynamics<small>Engineering analytics</small></div>
+        <a class="wordmark" routerLink="/" aria-label="DevDynamics home">
+          <span class="insignia" aria-hidden="true"><i></i><i></i><i></i></span><div>DevDynamics<small>Engineering observatory</small></div>
         </a>
         <nav id="primary-navigation" aria-label="Main navigation">
           @for (link of links; track link.path) {
@@ -37,9 +37,10 @@ const links = [
               <dd-icon [name]="link.icon" />{{link.name}}
             </a>
           }
+          @if (!isStatic) { <a routerLink="/operator" (click)="open.set(false)"><dd-icon name="lock"/>Operator workspace</a> }
         </nav>
         <div class="rail-foot">
-          <span class="workspace-mark"><dd-icon [name]="demo() ? 'flask' : 'repositories'" /></span>
+          <span class="workspace-mark"><dd-icon [name]="!isStatic && demo() ? 'flask' : 'repositories'" /></span>
           <div><strong>{{isStatic ? 'Public GitHub analytics' : demo() ? 'Demo workspace' : 'GitHub workspace'}}</strong>
             <small>{{isStatic ? 'Read-only viewer' : demo() ? 'Read-only sample data' : 'Local operator access'}}</small></div>
         </div>
@@ -52,7 +53,7 @@ const links = [
             <span class="desktop-crumb">Workspace</span><dd-icon class="desktop-crumb" name="arrow" />
             <strong>{{title()}}</strong>
           </div>
-          <div class="top-actions">
+          <div class="top-actions"><dd-theme/>
             <a class="quiet global-search" routerLink="/search" [queryParams]="workspace()" aria-label="Search activity"><dd-icon name="search" /><span>Search activity</span></a>
             @if (isStatic) { <span class="workspace-label">GitHub analytics</span> }
             @else if (api?.operator()) {
@@ -67,7 +68,7 @@ const links = [
     </div>
   `,
 })
-class App {
+class Workspace {
   readonly isStatic = staticDelivery;
   readonly api = staticDelivery ? null : inject(Api);
   private readonly router = inject(Router);
@@ -84,17 +85,29 @@ class App {
   }
   changeWorkspace(event: Event) {
     const github = (event.target as HTMLSelectElement).value === 'github';
-    void this.router.navigate(['/'], { queryParams: github ? { workspace: 'github' } : {} });
+    void this.router.navigate(['/dashboard'], { queryParams: github ? { workspace: 'github' } : {} });
   }
 }
 
-const staticDesk = () => import('./public-desk').then(module => module.PublicDesk);
+@Component({selector:'dd-app',imports:[RouterOutlet],template:`
+  <a class="skip" href="#main" (click)="skip($event)">Skip to content</a><router-outlet/>`})
+class App {
+  readonly theme=inject(Theme);
+  skip(event:Event){event.preventDefault();document.getElementById('main')?.focus();}
+}
+
+const desk = staticDelivery ? () => import('./public-desk').then(m => m.PublicDesk)
+  : () => import('./desk').then(m => m.Desk);
 bootstrapApplication(App, {
   providers: [provideHttpClient(), provideRouter([
-    ...(staticDelivery ? [] : [{ path: 'operator', loadComponent: () => import('./operator').then(module => module.Operator) }]),
-    ...links.map(link => ({ path: link.path, ...(staticDelivery ? { loadComponent: staticDesk } : { component: Desk }),
-      data: { screen: link.path || 'overview' } })),
-    { path: 'repositories/:id', ...(staticDelivery ? { loadComponent: staticDesk } : { component: Desk }), data: { screen: 'detail' } },
+    { path: '', pathMatch:'full', canActivate:[(route) => ['repository', 'repositoryId', 'from', 'to', 'contributor', 'workspace', 'page'].some(key => route.queryParamMap.has(key))
+        ? inject(Router).createUrlTree(['/dashboard'], {queryParams:route.queryParams}) : true],
+      loadComponent: () => import('./landing').then(m => m.Landing) },
+    { path: '', component: Workspace, children: [
+      ...(staticDelivery ? [] : [{ path: 'operator', loadComponent: () => import('./operator').then(m => m.Operator) }]),
+      ...links.map(link => ({ path: link.path, loadComponent: desk, data: { screen: link.path === 'dashboard' ? 'overview' : link.path } })),
+      { path: 'repositories/:id', loadComponent: desk, data: { screen: 'detail' } },
+    ] },
     { path: '**', redirectTo: '' },
-  ])],
+  ], withInMemoryScrolling({scrollPositionRestoration:'enabled', anchorScrolling:'enabled'}))],
 }).catch(console.error);

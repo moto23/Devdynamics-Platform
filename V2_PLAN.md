@@ -1,5 +1,29 @@
 # DevDynamics Platform V2
 
+## Phase 4A visual foundation
+
+The feature branch has a public landing, a shared responsive navigation shell, user-selectable themes and a lazy WebGL illustration. The overview moved to `/dashboard`. Legacy overview filter links retain their query parameters. Angular static delivery and the combined Spring build retain the established snapshot and operator contracts. The new template reports expired, withdrawn and empty source states. No snapshot was published for design review.
+
+| Local production-build measurement | b545819 | Phase 4A |
+| --- | ---: | ---: |
+| Initial static JS + CSS, Angular raw / estimated transfer | 337.54 / 92.62 kB | 310.29 / 88.03 kB |
+| Cold 390 × 844 root LCP, three contexts, median | 140 ms | 224 ms |
+| Cold mobile LCP, 4× CPU slowdown, 80 ms latency, 4 Mbps down, one context | 1,624 ms | 1,768 ms |
+| Cumulative layout shift in all four mobile visits | 0 | 0 |
+
+The baseline root opened the analytics viewer. The redesigned root opened the landing. Both builds ran on the same Windows machine in headless Chrome over uncompressed loopback HTTP, each visit with fresh storage. The unthrottled samples were 344/140/132 ms and 300/224/224 ms respectively. These measurements describe local rendering. Hosted redesign timing and physical mobile GPU behavior remain unverified. The final isolated 390 px repository-detail fixture rendered its shell at 429 ms and eligible snapshot at 449 ms in one separate run.
+
+| Lazy bundle | Raw | Angular estimated transfer |
+| --- | ---: | ---: |
+| Landing component | 17.60 kB | 4.70 kB |
+| Three.js 0.187.0 and custom shaders | 535.81 kB | 110.58 kB |
+| Locomotive Scroll 5.1.2 and native-scroll adapter | 38.50 kB | 9.02 kB |
+| Motion 14.14.0 mini | 13.40 kB | 5.03 kB |
+
+The separate SVG poster is 109,243 bytes uncompressed. Three.js type declarations are development-only. The combined build starts at 310.37 kB raw. The browser suite checked 390/768/1440 px, both themes, WebGL unavailable, context loss/restoration, reduced motion, skip focus, native anchors, back/forward, direct routes and refresh. Four sampled text/surface pairs exceeded 4.5:1 in both themes, with minima of 5.66:1 in light and 6.79:1 in dark. Snapshot contract and browser tests exercised expiry, invalid digest, withdrawal, empty data, bounded timeout and live recovery. Offline Java 21 tests passed 36 with 10 gated skips. Both Angular production builds passed. The [screenshots and interaction design](frontend/DESIGN.md#phase-4a-observatory) record the verified branch appearance.
+
+**Phase 4B** will connect the specialized views to existing approved-public atlas, constellation, PR intelligence and coverage endpoints, retaining snapshot-only states where appropriate. Implement repository/date/contributor drill-down, a keyboard-accessible heatmap and relationship table, PR age/cohorts/percentiles, and source-aware search and operations summaries. Phase 4C covers operator redesign, cross-browser verification and the release decision.
+
 ## Phase 1A status
 
 The feature branch now has Flyway V4, repository-level policies, bounded backfill slices and protected pause/resume. The worker commits one page and checkpoint at a time under a PostgreSQL transaction lock. Historical feed completion is separate from incremental watermarks. Stable creation-order PR scans apply an overlapping update window and remain bounded. Metadata and head use credential-scoped ETags. See [the Phase 1A API and verification notes](README.md#v2-phase-1a-ingestion-and-publication).

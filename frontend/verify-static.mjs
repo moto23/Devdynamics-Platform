@@ -106,6 +106,13 @@ try {
   await waitText('h1', 'Repository detail');
   await waitText('[data-freshness]', 'No eligible data');
   assert.equal(await page.$('[data-activity]'), null);
+  await waitText('[data-freshness]', 'withdrawn');
+  publication = {...manifest, generatedAt: new Date(Date.now() - 120_000).toISOString(),
+    expiresAt: new Date(Date.now() - 60_000).toISOString()};
+  await recheck();
+  await waitText('[data-freshness]', 'expired');
+  assert.equal(await page.$('[data-activity]'), null);
+
 } finally {
   await browser.close();
   statics.closeAllConnections(); statics.close();

@@ -35,7 +35,7 @@ try {
   await mkdir(output, { recursive: true });
   for (const [width, height] of [[1440, 1000], [768, 1024], [390, 844]]) {
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
-    await visit('/', 'dd-timeline svg');
+    await visit('/dashboard', 'dd-timeline svg');
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     assert.equal(await text('h1'), 'Engineering overview');
     assert.ok(await page.$('dd-heatmap button[aria-label]'));
@@ -50,7 +50,7 @@ try {
     await page.screenshot({ path: resolve(output, `overview-${width}.png`), fullPage: true });
   }
   await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 1 });
-  await visit('/', 'dd-timeline svg');
+  await visit('/dashboard', 'dd-timeline svg');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Skip to content');
   await page.click('nav a[href="/repositories"]');
@@ -87,7 +87,7 @@ try {
   assert.match(await text('.service-list'), /PostgreSQL\s*Available/);
   const caps = await (await fetch(at('/workspace.json'))).json();
   if (caps.operator) {
-    await visit('/', 'select[name="workspace"]');
+    await visit('/dashboard', 'select[name="workspace"]');
     await page.select('select[name="workspace"]', 'github');
     await page.waitForFunction(() => location.search.includes('workspace=github'));
     await page.waitForSelector('.stats');

@@ -8,6 +8,7 @@ type Source = 'snapshot' | 'live';
 export class SnapshotDelivery implements OnDestroy {
   readonly current = signal<{ snapshot: Snapshot; source: Source } | null>(null);
   readonly unavailable = signal(false);
+  readonly publicationNote = signal('The publication source is currently unavailable.');
   readonly refreshing = signal(false);
   readonly config = signal<Config | null>(null);
   private readonly lifetime = new AbortController();
@@ -90,8 +91,15 @@ export class SnapshotDelivery implements OnDestroy {
       if (revision !== this.manifestRead) return;
       const parsed = JSON.parse(text);
       const manifest: unknown = publication ? parsed?.manifest : parsed;
-      if (!validManifest(manifest, now) || manifest.state === 'withdrawn') {
-        this.withdraw();
+      if (!validManifest(manifest, now)) {
+        const deadline = parsed?.manifest?.expiresAt ?? parsed?.expiresAt;
+        this.withdraw(typeof deadline === 'string' && Date.parse(deadline) <= now
+          ? 'The snapshot expired. Activity will appear after a fresh publication.'
+          : 'The publication could not be verified.');
+        return;
+      }
+      if (manifest.state === 'withdrawn') {
+        this.withdraw('The publisher has withdrawn this snapshot.');
         return;
       }
       const fingerprint = [manifest.id, manifest.sha256, manifest.generatedAt, manifest.expiresAt].join('|');
@@ -123,7 +131,8 @@ export class SnapshotDelivery implements OnDestroy {
     if (!this.current()) this.unavailable.set(true);
   }
 
-  private withdraw() {
+  private withdraw(note = 'The publication could not be verified.') {
+    this.publicationNote.set(note);
     this.latestManifest = '';
     if (this.current()?.source === 'snapshot') this.current.set(null);
     if (!this.current()) this.unavailable.set(true);
@@ -133,22 +142,23 @@ export class SnapshotDelivery implements OnDestroy {
     if (this.lifetime.signal.aborted) return;
     this.current.set(snapshot.repositories.length ? { snapshot, source } : null);
     this.unavailable.set(!snapshot.repositories.length);
+    if (!snapshot.repositories.length) this.publicationNote.set('The source returned no eligible public repositories.');
     if (source === 'live') this.liveObserved = Math.max(this.liveObserved, Date.parse(snapshot.generatedAt));
     clearTimeout(this.expiry);
     this.expiry = setTimeout(() => {
-      if (this.current()?.snapshot === snapshot) {
-        this.current.set(null);
-        this.unavailable.set(true);
-      }
+      if (this.current()?.snapshot === snapshot) this.clearExpired();
     }, Math.max(0, Date.parse(snapshot.expiresAt) - Date.now()));
   }
 
   private expire() {
     const snapshot = this.current()?.snapshot;
-    if (snapshot && Date.parse(snapshot.expiresAt) <= Date.now()) {
-      this.current.set(null);
-      this.unavailable.set(true);
-    }
+    if (snapshot && Date.parse(snapshot.expiresAt) <= Date.now()) this.clearExpired();
+  }
+
+  private clearExpired() {
+    this.publicationNote.set('The snapshot expired. Activity will appear after a fresh publication.');
+    this.current.set(null);
+    this.unavailable.set(true);
   }
 
   private async read(url: string, cap: number, timeout: number, signal: AbortSignal) {

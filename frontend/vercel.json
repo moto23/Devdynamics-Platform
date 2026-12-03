@@ -7,6 +7,6 @@
   ],
   "rewrites": [
     { "source": "/repositories/:id", "destination": "/index.html" },
-    { "source": "/:route(repositories|commits|pulls|contributors|search|system)", "destination": "/index.html" }
+    { "source": "/:route(dashboard|repositories|commits|pulls|contributors|search|system)", "destination": "/index.html" }
   ]
 }

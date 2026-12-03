@@ -9,6 +9,7 @@ const paths: Record<string, string> = {
   contributors: 'M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m19 0v-2a4 4 0 0 0-3-4m-2-11a4 4 0 0 1 0 7M13.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
   search: 'm21 21-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z',
   system: 'M3 12h4l3-7 4 14 3-7h4',
+  lock: 'M6 10h12v10H6zM8 10V7a4 4 0 0 1 8 0v3',
   menu: 'M4 6h16M4 12h16M4 18h16',
   arrow: 'M9 6l6 6-6 6',
   external: 'M7 17 17 7M7 7h10v10',

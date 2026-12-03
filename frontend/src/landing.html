@@ -1,0 +1,33 @@
+<div class="observatory" #story>
+<header class="mast"><div class="mast-inner">
+<a class="identity" routerLink="/" aria-label="DevDynamics home"><span class="insignia" aria-hidden="true"><i></i><i></i><i></i></span>DevDynamics</a>
+<nav aria-label="Landing navigation"><a class="index-link" href="#instruments">Observatory</a><a href="#method" class="notes-link">Field notes</a></nav>
+<div class="utilities"><a class="git-link" href="https://github.com/moto23/Devdynamics-Platform">GitHub <dd-icon name="external"/></a><dd-theme/></div>
+</div></header>
+<main id="main" tabindex="-1">
+<section class="hero"><div class="hero-inner">
+<div class="hero-copy"><h1>See the rhythm<br>of software.</h1>
+<p>Explore how open-source repositories change, who contributes, and how pull requests move from open to merged.</p>
+<a routerLink="/dashboard" class="launch">Explore dashboard <span aria-hidden="true">&rarr;</span></a>
+</div>
+<figure class="plate"><div class="chart-field">
+<div class="axis ax"></div><div class="axis ay"></div>
+<img src="/media/flow-study.svg" alt="" class="flow-still" [class.replaced]="ready()">
+<canvas #field aria-hidden="true" (pointermove)="point($event)" [class.drawn]="ready()"></canvas>
+<div class="coordinate c1" aria-hidden="true">x</div><div class="coordinate c2" aria-hidden="true">y</div>
+<div class="plot-tag tag-a">Branch</div><div class="plot-tag tag-b">Merge</div>
+</div>
+<figcaption><span>Repository flow study <small>/ Procedural illustration</small></span>
+@if(ready() || paused()){<button type="button" class="play" (click)="toggle()" [attr.aria-label]="paused()?'Play illustration':'Pause illustration'">{{paused()?'▷':'Ⅱ'}}</button>}
+</figcaption></figure></div></section>
+<section class="instruments" id="instruments"><div class="section-heading"><h2>Inside the observatory</h2></div>
+<div class="instrument-list">
+@for (item of instruments; track item.path) {
+<a class="instrument" [routerLink]="'/'+item.path" (pointerenter)="previewLink(mark)" (focus)="previewLink(mark)">
+<span class="instrument-icon"><dd-icon [name]="item.path"/></span><span><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><span #mark class="mark" aria-hidden="true">&rarr;</span></a>}
+</div></section>
+<section id="method" class="method"><div><h2>Field notes</h2><p>How a GitHub change reaches the observatory.</p></div>
+<dl class="process"><div><dt>Ingestion</dt><dd>Each page of commits and pull requests is stored with a checkpoint so interrupted imports can resume.</dd></div>
+<div><dt>Search</dt><dd>Elasticsearch finds matching activity. PostgreSQL handles search when the index is unavailable and checks which results can be public.</dd></div>
+<div><dt>Observability</dt><dd>Sync outcomes, index lag and snapshot expiry feed Prometheus alerts. Coverage dates show how much history each view includes.</dd></div></dl></section>
+</main><footer><strong>DevDynamics</strong><a href="https://github.com/moto23/Devdynamics-Platform">Source on GitHub <dd-icon name="external"/></a></footer></div>

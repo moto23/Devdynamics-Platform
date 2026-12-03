@@ -8,6 +8,12 @@ DevDynamics turns GitHub activity into repository, commit, pull request, and con
 
 [Search results screenshot](docs/stage4/search-1440.png) · [Tablet screenshot](docs/stage4/overview-768.png) · [Mobile screenshot](docs/stage4/overview-390.png)
 
+## Phase 4A feature-branch frontend
+
+The redesigned branch opens at `/`. Choose **Explore dashboard** or visit `/dashboard` directly. Existing repository, activity, search and operations URLs still work. Administration uses the configured Spring origin. The landing renders without an API connection, and the dashboard explains withdrawn or expired publication. Both shared public URLs still serve the earlier release.
+
+Inspect the original hero, themes and responsive screenshots in the [design notes](frontend/DESIGN.md#phase-4a-observatory). To reproduce the browser checks, run `npm run build:static`, `node verify-static.mjs` and `node verify-observatory.mjs` in `frontend` with Node 24 and Chrome. All test servers bind to loopback. See the [Phase 4A measurements](V2_PLAN.md#phase-4a-visual-foundation).
+
 ## Features
 
 - Filter commit trends, PR merge times, and contributor activity by repository and time range.

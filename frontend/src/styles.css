@@ -12,8 +12,8 @@ a:hover { text-decoration: underline; }
 button, input, select, summary { color: var(--color-ink); }
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: not-allowed; }
-.skip { position: fixed; inset: 8px auto auto 8px; z-index: var(--z-modal); transform: translateY(-150%); background: var(--color-accent); color: var(--color-accent-ink); padding: var(--space-xs) var(--space-md); }
-.skip:focus-visible { transform: none; }
+.skip { clip-path: inset(50%); position: fixed; inset: 8px auto auto 8px; z-index: var(--z-modal); transform: translateY(-150%); background: var(--color-accent); color: var(--color-accent-ink); padding: var(--space-xs) var(--space-md); }
+.skip:focus-visible { clip-path: none; transform: none; }
 .app-shell { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); max-width: var(--app-width); min-height: 100dvh; margin-inline: auto; }
 .app-body { min-width: 0; }
 .rail { position: sticky; top: var(--space-3xs); height: calc(100dvh - var(--space-3xs)); min-width: 0; display: flex; flex-direction: column; padding: var(--space-28) var(--space-md) var(--space-md); background: var(--color-rail); border-inline-end: 1px solid var(--color-rule); }
@@ -197,3 +197,9 @@ input, select { border-color: var(--color-field-edge); }
 @media (pointer: coarse) {
   button:not(.heat-cell), select, input:not([type="checkbox"]), .quiet, .primary, .rail nav a { min-height: 44px; }
 }
+
+.appearance { display:inline-grid;place-items:center;min-width:40px;min-height:40px;background:transparent;color:var(--color-ink);border:1px solid var(--color-rule);border-radius:50%; }
+.appearance:hover { background:var(--color-paper-3); }
+.public-overview { margin:clamp(12px,2.4vw,32px); }
+
+.insignia{width:33px;height:32px;position:relative;display:inline-block;color:var(--brand)}.insignia i{position:absolute;border:1.9px solid currentColor;border-radius:50%;inset:3px 10px;transform:rotate(45deg)}.insignia i:nth-child(2){transform:rotate(105deg)}.insignia i:nth-child(3){transform:rotate(165deg)}

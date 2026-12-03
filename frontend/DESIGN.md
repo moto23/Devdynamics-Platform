@@ -1,5 +1,19 @@
 # DevDynamics interface
 
+## Phase 4A observatory
+
+The landing at `/` pairs a large system-serif headline with the existing self-hosted Manrope. An orbital line drawing shares a graphite field with the dashboard action. Ivory or graphite surrounds the field according to the selected theme. The same orbital mark, appearance control and semantic colors carry into the workspace. Plot labels and the figure caption identify the hero as a procedural illustration. All analytics retain their data provenance.
+
+The SVG poster reserves the canvas footprint. One Three.js line-segment draw call carries 46 strands of 180 segments. The vertex shader projects a moving torus knot, and the fragment shader colors the strands by depth, strand and pulse phase. Pointer input adjusts tilt. Intersection and visibility observers pause rendering. Reduced motion uses the poster, and the play control permits a manual pause. Route teardown releases the renderer, geometry, material and listeners.
+
+Locomotive Scroll observes native scrolling for the landing reading indicator on fine pointers. The analytical workspace keeps native scrolling. CSS view timelines mark the stages of the field notes and Motion mini supplies hover and keyboard-focus feedback on instrument links. All content is visible before these enhancements load. Only the theme choice persists in browser storage.
+
+Hallmark Custom guided the layout and independent visual review. The review removed a repeated dashboard action and separated internal navigation glyphs from external links. Tablet annotations and desktop field-note wrapping were adjusted after inspecting Chrome captures. Mobbin supplied no reference screens or assets.
+
+[Desktop](../docs/phase4a/desktop.webp) · [Mobile](../docs/phase4a/mobile.webp) · [Tablet with WebGL unavailable](../docs/phase4a/tablet.webp) · [Reduced motion](../docs/phase4a/reduced-dark.webp) · [Full landing](../docs/phase4a/instruments-and-method.webp) · [Withdrawn dashboard](../docs/phase4a/dashboard-withdrawn.webp)
+
+## Analytics workspace
+
 Hallmark Custom app workflow. The engineering activity trace and adjacent UTC contribution calendar are the signature. The calendar drills into a day and the timeline gives that day its engineering context. The working application and its labeled demo fixture supply the visual material.
 
 - Manrope Variable is self-hosted under the [SIL Open Font License](public/third-party/manrope-OFL.txt). Page titles use a compact 1.7–2.22rem scale, with smaller sentence-case labels and tabular numerals for counts.

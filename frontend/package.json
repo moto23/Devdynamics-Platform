@@ -6,7 +6,9 @@
     "build:static": "ng build --configuration static && node prepare-delivery.mjs --configure",
     "serve": "node serve.mjs"
   },
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "@angular/common": "~21.2.0",
     "@angular/core": "~21.2.0",
@@ -14,7 +16,10 @@
     "@angular/platform-browser": "~21.2.0",
     "@angular/router": "~21.2.0",
     "@fontsource-variable/manrope": "^5.2.0",
+    "locomotive-scroll": "5.1.2",
+    "motion": "14.14.0",
     "rxjs": "~7.8.2",
+    "three": "0.187.0",
     "tslib": "^2.8.1"
   },
   "devDependencies": {
@@ -22,6 +27,7 @@
     "@angular/cli": "~21.2.0",
     "@angular/compiler": "~21.2.0",
     "@angular/compiler-cli": "~21.2.0",
+    "@types/three": "0.187.0",
     "puppeteer-core": "^24.0.0",
     "typescript": "~5.9.3"
   }

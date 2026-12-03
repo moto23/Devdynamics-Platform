@@ -25,3 +25,18 @@
   --app-width: 1536px; --rail-width: 224px; --desk-gutter: var(--space-36); --desk-gap: var(--space-20);
   --tracking-display: -0.02em;
 }
+
+:root {
+  --plate:#101b18; --plate-text:#f1f2e9; --plate-muted:#bac9be; --frame:#506359;
+  --gridline:rgb(183 212 188 / .075); --signal:#b6e594; --brand:#a8db99;
+  --mask-opaque: black; --editorial:Georgia, Cambria, serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-paper:#f3f2ea; --color-paper-2:#fafaf3; --color-paper-3:#e9ede4; --color-panel:#fbfbf6;
+  --color-rail:#eaeee6; --color-ink:#15241d; --color-ink-2:#34483c; --color-muted:#516455;
+  --color-rule:#c3cfc2; --color-grid:#cdd6ca; --color-field-edge:#879989;
+  --color-accent:#356144; --color-accent-ink:#fff; --color-focus:#397647; --color-selected:#dae8d7;
+  --color-tint:#dde9db; --color-mint:#2e6241; --color-blue:#42568b; --color-amber:#7b541e;
+  --color-error:#963829; --color-success:#32623e; --brand:#315e41;
+}

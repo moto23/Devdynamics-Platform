@@ -14,7 +14,11 @@ import { SnapshotDelivery } from './snapshot-delivery';
           Generated {{data.snapshot.generatedAt}} · Valid until {{data.snapshot.expiresAt}}</p>
         <p>GitHub activity in UTC. Snapshot window begins {{data.snapshot.coverageStart}}.</p>
       } @else {
-        <p role="status" data-freshness>{{delivery.unavailable() ? 'No eligible data is available.' : 'Checking for a published snapshot…'}}</p>
+        <div class="publication-state" role="status" data-freshness>
+          @if (delivery.unavailable()) {
+            <strong>No eligible data is available.</strong><p>{{delivery.publicationNote()}}</p>
+          } @else { <p>Checking for a published snapshot…</p> }
+        </div>
       }
       @if (delivery.config()?.publicApiOrigin) {
         <button type="button" (click)="delivery.refresh()" [disabled]="delivery.refreshing()">
@@ -92,6 +96,8 @@ import { SnapshotDelivery } from './snapshot-delivery';
   `,
   styles: [`
     .public-overview { padding: 1rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+    .publication-state { border-inline-start: 2px solid var(--color-amber); margin-block: 1.25rem; padding-inline: 1rem; }
+    .publication-state p { color: var(--color-muted); }
     form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
     label { display: grid; gap: .25rem; } a { margin-inline-start: .4rem; }
   `],
