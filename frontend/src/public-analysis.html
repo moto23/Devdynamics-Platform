@@ -1,0 +1,130 @@
+<article class="analysis">
+  <header class="page-head"><div><h1>{{title()}}</h1>
+    <p>{{ {commits:'Explore commits, PR openings and merges by UTC day.',contributors:'Follow public GitHub contributions between people and repositories.',pulls:'Compare the outcomes of pull requests created in the selected UTC window.',repositories:'Inspect verification deadlines, completed sync windows and observed history.',system:'Publication-scoped synchronization status.',search:'Look up a commit SHA prefix or exact pull request number within one approved repository.'}[screen()] }}</p></div>
+    @if(delivery.config()?.operatorOrigin){<a [href]="delivery.config()!.operatorOrigin+'/operator'">Operator workspace ↗</a>}
+  </header>
+
+  @if(screen()!=='system'){
+    <form class="filters" (submit)="apply($event)">
+      <label>Repository
+        <input list="approved-repos" name="repository" [value]="f().repository" maxlength="140"
+          [required]="screen()==='search'" [placeholder]="screen()==='search'?'owner/repository':'All approved repositories'">
+        <datalist id="approved-repos">@for(name of options();track name){<option [value]="name"></option>}</datalist>
+      </label>
+      @if(dated()){
+        <label>From (UTC)<input type="date" required name="from" [value]="f().from"></label>
+        <label>Through (UTC)<input type="date" required name="through" [value]="f().through"></label>
+        <label>Contributor<input name="contributor" maxlength="100" placeholder="GitHub login" [value]="f().contributor"></label>
+        @if(screen()!=='commits'){<label>Result limit<input type="number" name="limit" min="1" max="100" required [value]="f().limit"></label>}
+        <label class="check"><input type="checkbox" name="excludeBots" [checked]="f().excludeBots">Exclude bots</label>
+      }
+      @if(screen()==='search'){<label>SHA prefix or PR number<input name="q" required maxlength="64" pattern="[0-9A-Fa-f]{1,64}" [value]="q()" placeholder="e.g. abc123 or 42"></label>}
+      <button class="primary" type="submit">{{screen()==='search'?'Look up reference':'Apply filters'}}</button>
+    </form>
+  }
+
+  <section class="source" role="status" aria-live="polite" data-freshness>
+    <strong>{{status()}}</strong>
+    @if(error()){ <span>{{error()}}</span> }
+    @else if(blocked()){ <span>{{delivery.publicationNote()}}</span> }
+    @else if(reading(); as live){ <span>Public API · fetched {{live.received}}.</span> }
+    @else if(supportedSnapshot() && snapshot(); as data){
+      <span>Export generated {{data.snapshot.generatedAt}}. Expires {{data.snapshot.expiresAt}}.
+        Coverage begins {{data.snapshot.coverageStart}} UTC.</span>
+    } @else if(pending()){ <span>Checking the public API…</span> }
+    @else if(status()==='Expired'){ <span>{{delivery.publicationNote()}}</span> }
+    @else if(!delivery.config()?.publicApiOrigin){ <span>Live analytics require a configured public API.</span> }
+    @if(pending() && supportedSnapshot()){<span>Checking for a live reading…</span>}
+    @if(refreshDue()){<span>The last live reading expired. Refresh to check current eligibility.</span>}
+    @if(failed()){<span>Live API unavailable or the response could not be verified.</span>}
+    @if(partial()){<span>Partial coverage · stored activity may omit history in this window.</span>}
+    @if(!pending() && !blocked() && delivery.config()?.publicApiOrigin){<button type="button" class="quiet" (click)="retry()">{{reading() ? 'Refresh live API' : 'Retry live API'}}</button>}
+  </section>
+
+  @if(!error() && !blocked()){
+    @switch(screen()){
+      @case('commits'){
+        @if(days().length){
+          <section><h2>Daily activity</h2><p>One square per UTC day, Monday first. Intensity counts commit, opening and merge events. Select a square for its breakdown.</p>
+            <div class="map-scroll"><div class="calendar" role="group" aria-label="Activity calendar in UTC">
+              @for(i of leading();track i){<i></i>}
+              @for(d of days();track d.day){
+                <button type="button" [attr.data-level]="d.commits+d.pullRequestsOpened+d.pullRequestsMerged"
+                  [class.high]="d.commits+d.pullRequestsOpened+d.pullRequestsMerged>=5" [attr.aria-pressed]="d.day===day()?.day"
+                  [attr.aria-label]="d.day+' UTC, '+d.commits+' commits, '+d.pullRequestsOpened+' opened, '+d.pullRequestsMerged+' merged'"
+                  [title]="d.day" (click)="selectDay(d.day)"></button>
+              }
+            </div></div>
+            <p>{{days()[0].day}} — {{days().at(-1)?.day}} UTC</p>
+            @if(day();as d){<div class="day-reading"><h3>{{d.day}} UTC</h3><p>{{d.commits}} commits · {{d.pullRequestsOpened}} PRs opened · {{d.pullRequestsMerged}} PRs merged</p></div>}
+            @else {<p>Select a day within the displayed dates.</p>}
+            @if(!active()){<p>No recorded events in this covered selection.</p>}
+          </section>
+        } @else if(f().contributor || f().excludeBots){<p>Contributor and bot filters require live GitHub attribution.</p>}
+        @else {<p>No eligible daily observations are available for these dates.</p>}
+      }
+      @case('contributors'){
+        @if(edges().length){
+          @if(selected();as node){<section class="selection"><strong>Selected · {{node.name}}</strong>
+            <button (click)="update({repository:node.repository || f().repository || null,contributor:node.contributor || f().contributor || null,node:null})">Filter relationships</button>
+            <a routerLink="/commits" [queryParams]="{from:f().from,through:f().through,repository:node.repository || f().repository || null,contributor:node.contributor || f().contributor || null,excludeBots:f().excludeBots || null}">Open activity atlas</a>
+            @if(node.contributor && loginLink(node.contributor);as link){<a [href]="link">GitHub profile ↗</a>}
+          </section>}
+          <dd-relationships [edges]="edges()" [selected]="selected()?.id ?? ''" (pick)="pick($event)"/>
+        } @else {<p>{{reading()?'No relationships matched this selection.':'Relationships require live repository and contributor counts.'}}</p>}
+      }
+      @case('pulls'){
+        @if(cohorts().length){
+          <section><h2>PR creation cohorts</h2><p>Current state of PRs opened in this period. Closed excludes merged PRs. Open age is measured at query time. Reading fetched {{reading()?.received}}.</p>
+            @for(c of cohorts();track c.fullName){<section class="cohort">
+              <h3><a [href]="'https://github.com/'+c.fullName">{{c.fullName}}</a></h3>
+              <div class="strip" aria-hidden="true"><i [style.flex-grow]="c.open"></i><i [style.flex-grow]="c.merged"></i><i [style.flex-grow]="c.closed"></i></div>
+              <p>{{c.open}} open · {{c.merged}} merged · {{c.closed}} closed</p>
+              <dl><dt>Median open age</dt><dd>{{hour(c.medianOpenHours)}}</dd><dt>Oldest open PR</dt><dd>{{hour(c.oldestOpenHours)}}</dd>
+                <dt>Median creation to merge</dt><dd>{{hour(c.medianMergeHours)}}</dd><dt>95th percentile creation to merge</dt><dd>{{hour(c.p95MergeHours)}}</dd></dl>
+              @if(c.oldestOpenHours!==null){<div class="age" aria-hidden="true"><i [style.width.%]="100*c.oldestOpenHours/oldest()"></i></div><small>Oldest open age relative to the oldest in this comparison.</small>}
+              <h4>Time from opening to merge</h4>
+              <div class="bins">@for(b of [['Under 1 day',c.mergedUnderOneDay],['1 to <3 days',c.mergedOneToThreeDays],['3 to <7 days',c.mergedThreeToSevenDays],['7 days or more',c.mergedAtLeastSevenDays]];track b[0]){
+                <span>{{b[0]}} <strong>{{b[1]}}</strong></span>}</div>
+            </section>}
+          </section>
+        } @else if(supportedSnapshot() && snapshot();as data){
+          <section><h2>Published merge statistics</h2><p>Elapsed creation-to-merge hours for PRs merged in the full export window, {{data.snapshot.coverageStart}} through {{data.snapshot.generatedAt}}. Live creation cohorts and current open ages are unavailable.</p>
+          @for(r of repos();track r.fullName){<h3>{{r.fullName}}</h3><p>Median {{hour(r.totals.medianCycleHours)}} · p95 {{hour(r.totals.p95CycleHours)}}</p>}
+          </section>
+        } @else {<p>{{reading()?'No PR creation cohorts matched these filters.':'A live reading is required for filtered PR cohorts.'}}</p>}
+      }
+      @case('search'){
+        @if(reading()?.hits?.length){<ul class="matches">@for(h of reading()?.hits;track h.url){
+          <li><a [href]="h.url">{{h.type}} {{h.reference}}</a> · {{h.occurredAt}}</li>}</ul>}
+        @else if(q() && reading()){<p>No matching public references.</p>}
+        @else {<p>Search reads approved references from PostgreSQL. For a numeric query, both a SHA prefix and an exact PR number can match.</p>}
+      }
+      @case('system'){
+        @if(reading()?.operations;as op){<h2>Synchronization</h2><dl><dt>Eligible repositories</dt><dd>{{op.eligibleRepositories}}</dd><dt>Last successful sync</dt><dd>{{op.lastSuccess ?? 'No successful sync recorded'}}</dd></dl>}
+      }
+    }
+
+    @if(['repositories','system','commits'].includes(screen())){
+      <section class="coverage"><h2>Repository coverage</h2><p>Observed dates mark the earliest and latest stored events. Completed feed boundaries describe synchronization progress. Earlier history can be incomplete.</p>
+        @if(reading();as r){
+          @for(c of r.coverage;track c.fullName){<div><h3><a [href]="c.url">{{c.fullName}} ↗</a></h3>
+            <dl><dt>Public verification</dt><dd>{{c.publicVerifiedAt}}</dd><dt>Publication expiry</dt><dd>{{c.publicationExpiresAt}}</dd>
+              <dt>Last successful sync</dt><dd>{{c.lastSuccessfulSync ?? 'Unknown'}}</dd>
+              <dt>Commits covered through</dt><dd>{{c.commitsCoveredThrough ?? 'Incomplete'}}</dd>
+              <dt>PRs covered through</dt><dd>{{c.pullsCoveredThrough ?? 'Incomplete'}}</dd>
+              <dt>First / last observed commit</dt><dd>{{c.firstObservedCommit ?? 'None'}} / {{c.lastObservedCommit ?? 'None'}}</dd>
+              <dt>First / last observed PR</dt><dd>{{c.firstObservedPull ?? 'None'}} / {{c.lastObservedPull ?? 'None'}}</dd></dl>
+            <a [routerLink]="['/repositories',c.fullName.replace('/','~')]">Repository detail</a>
+          </div>} @empty {<p>No eligible repositories in this selection.</p>}
+        } @else if(supportedSnapshot()){
+          @for(r of repos();track r.fullName){<div><h3><a [href]="r.url">{{r.fullName}} ↗</a></h3>
+            <p>Last successful sync {{r.lastSuccessfulSyncAt}}.</p>
+            <p>Observed commits {{r.totals.firstCommit ?? 'None'}} / {{r.totals.lastCommit ?? 'None'}}; PRs {{r.totals.firstPull ?? 'None'}} / {{r.totals.lastPull ?? 'None'}}.</p>
+            <a [routerLink]="['/repositories',r.fullName.replace('/','~')]">Repository detail</a></div>}
+          <p>Verification times and completed feed boundaries require the live API.</p>
+        }
+      </section>
+    }
+  }
+</article>

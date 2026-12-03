@@ -79,8 +79,30 @@ class PublicPublicationPostgresTest {
             assertTrue(!snapshot.toString().contains("Fixture title") && !snapshot.toString().contains("Fixture name"));
             assertTrue(Instant.parse(snapshot.path("expiresAt").asText()).isBefore(Instant.now().plusSeconds(1801)));
 
+            var intelligence = new EngineeringIntelligenceController(new EngineeringIntelligence(jdbc));
+            var filter = new EngineeringIntelligenceController.ActivityFilter(null, null, null, null, false);
+            long contributor = jdbc.sql("""
+                    INSERT INTO contributors (provider, external_id, login) VALUES ('github', '22', 'fixture-dev')
+                    RETURNING id
+                    """).query(Long.class).single();
+            jdbc.sql("UPDATE commits SET contributor_id = :contributor WHERE repository_id = :id")
+                    .param("contributor", contributor).param("id", allowed).update();
+            var edges = intelligence.constellation(filter, 100);
+            assertEquals(1, edges.size());
+            assertEquals("fixture-dev", edges.getFirst().contributor());
+            assertEquals(1, edges.getFirst().commits());
+            assertEquals(1, intelligence.pulls(filter, 100).getFirst().merged());
+            assertEquals(1, intelligence.atlas(filter).days().stream().mapToLong(EngineeringIntelligence.Day::commits).sum());
+            assertEquals(1, intelligence.coverage(null, 100).size());
+
             jdbc.sql("UPDATE tracked_repositories SET publication_approved = false WHERE id = :id")
                     .param("id", allowed).update();
+            var atlas = intelligence.atlas(filter);
+            assertTrue(atlas.repositories().isEmpty());
+            assertTrue(atlas.days().stream().allMatch(day -> day.commits() + day.pullRequestsOpened() + day.pullRequestsMerged() == 0));
+            assertTrue(intelligence.constellation(filter, 100).isEmpty());
+            assertTrue(intelligence.pulls(filter, 100).isEmpty());
+            assertTrue(intelligence.coverage("owner/visible", 100).isEmpty());
             assertEquals(0, controller.summary(null, null, end).totalCommits());
             assertTrue(controller.search("7", "owner/visible", 0, 25).isEmpty());
             assertTrue(controller.repositories(0, 25).isEmpty());

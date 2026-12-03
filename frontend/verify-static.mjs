@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { fixture } from './snapshot-contract.test.mjs';
+import { fixture } from './snapshot-fixture.mjs';
 
 const chrome = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium',
   'C:/Program Files/Google/Chrome/Application/chrome.exe'].find(path => path && existsSync(path));

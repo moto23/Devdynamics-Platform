@@ -1,5 +1,15 @@
 # DevDynamics interface
 
+## Phase 4B analytics interactions
+
+The atlas uses Monday-first calendar columns. Each keyboard-focusable day announces its UTC date and three event counts. Selecting a day retains the range and opens that day's breakdown. An exported daily series is clipped to the intersection of the filter and the snapshot window.
+
+The constellation separates repository and contributor nodes into two columns. Stroke weight encodes commits plus PR openings. The map shows the first 12 returned edges. The keyboard-operable table includes the entire bounded result, up to 100 edges. Selecting a node highlights its connections and offers a filtered relationship view or atlas drill-down. Only validated public logins receive GitHub profile links.
+
+PR intelligence compares current states of PRs created during the selected period. Open ages carry a retrieval timestamp. Creation-to-merge percentiles and four duration bands retain absent samples as missing. The snapshot fallback explicitly labels statistics for PRs merged in the full export window.
+
+Coverage distinguishes observed event bounds from completed feed windows. Public operations displays eligible repository count and last successful sync. The source notice stays beside the filters during loading, failure, partial coverage and expiry. Analytics use native scrolling, and wide relationship tables scroll inside the page.
+
 ## Phase 4A observatory
 
 The landing at `/` pairs a large system-serif headline with the existing self-hosted Manrope. An orbital line drawing shares a graphite field with the dashboard action. Ivory or graphite surrounds the field according to the selected theme. The same orbital mark, appearance control and semantic colors carry into the workspace. Plot labels and the figure caption identify the hero as a procedural illustration. All analytics retain their data provenance.

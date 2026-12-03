@@ -1,5 +1,25 @@
 # DevDynamics Platform V2
 
+## Phase 4B public analytics
+
+The static viewer consumes the existing public GET endpoints under `/api/public`: `analytics/atlas`, `analytics/constellation`, `analytics/pr-intelligence`, `analytics/coverage`, `operations` and `search`. The application adds no runtime backend changes or dependencies. The API client applies a three-second timeout per request, a 256 KiB response cap, cancellation, DTO validation, repository binding and exact GitHub link checks. Coverage precedes specialized reads. Live results are cleared on filter or route changes and expire by the earliest coverage deadline or 60 seconds. Visitors can explicitly refresh their reading.
+
+An explicit withdrawal or invalid publication suppresses derived views. Confirmed repository removal excludes its older snapshot rows. Temporary API failure can retain a validated, unexpired export for daily totals, observed history and full-window merge statistics. Contributor edges, live PR creation cohorts, operational summaries and identifier lookup have no static substitute. The existing manifest polling intervals bound how quickly an already-open tab observes a remote withdrawal. A repository's approval window remains 30 minutes.
+
+The existing disposable PostgreSQL 17 CI job checks public projections before and after approval revocation. The frontend exercises fixture-backed APIs, multiple repositories, keyboard graph and table controls, direct routes, scope changes, expiration and unavailable responses. The feature branch retains the existing production and preview deployments.
+
+Local verification passed both Angular production builds, seven TypeScript contract tests, the delivery browser suite, the Phase 4A observatory browser checks and offline Maven verification (36 passed, 10 gated skips). Headless Chrome exercised all six public analytics routes at 390, 768 and 1440 px. It checked obsolete request cancellation, same-name repository removal, untrusted responses, expired readings and explicit withdrawal using isolated fixtures.
+
+| Chrome width | App heading observed | Relationship graph observed |
+| ---: | ---: | ---: |
+| 390 px | 502 ms | 542 ms |
+| 768 px | 209 ms | 240 ms |
+| 1440 px | 231 ms | 283 ms |
+
+Each row is one unthrottled loopback navigation with the built assets and synthetic API responses. Static initial assets totaled 310.76 kB raw (88.14 kB estimated transfer). The lazy public analytics chunk was 55.80 kB raw (15.07 kB estimated transfer). The separate landing regression measured 404 ms median unthrottled LCP over three mobile contexts and zero CLS. Its single 4× CPU / 4 Mbps / 80 ms run measured 2,784 ms, above the 2.5-second target. No hosted Phase 4B timing or production data integration was measured.
+
+**Phase 4C** covers the same-origin operator workspace redesign, keyboard and screen-reader checks, cross-browser and physical-device verification, and release review before any separately authorized deployment.
+
 ## Phase 4A visual foundation
 
 The feature branch has a public landing, a shared responsive navigation shell, user-selectable themes and a lazy WebGL illustration. The overview moved to `/dashboard`. Legacy overview filter links retain their query parameters. Angular static delivery and the combined Spring build retain the established snapshot and operator contracts. The new template reports expired, withdrawn and empty source states. No snapshot was published for design review.

@@ -8,6 +8,14 @@ DevDynamics turns GitHub activity into repository, commit, pull request, and con
 
 [Search results screenshot](docs/stage4/search-1440.png) · [Tablet screenshot](docs/stage4/overview-768.png) · [Mobile screenshot](docs/stage4/overview-390.png)
 
+## Phase 4B public analytics
+
+On the independent static build, open the activity atlas at `/commits`, contributor constellation at `/contributors`, PR intelligence at `/pulls`, coverage at `/repositories`, public operations at `/system`, or reference lookup at `/search`. Public identifiers link to GitHub. Filters, selected days and graph nodes are shareable in the URL. Search takes a repository and a SHA prefix or exact PR number. Numeric input can match either.
+
+The public viewer reads the configured API origin with credential-free GETs. Eligible snapshots supply daily activity and full-export merge statistics during a live outage. Relationship edges, filtered contributor activity, open PR age, verification deadlines and reference lookup require a live response. The combined Spring build retains its existing demo and same-origin operator routes.
+
+From `frontend`, run `npm run build:static`, `node --test snapshot-contract.test.mjs intelligence-contract.test.mjs`, `node verify-static.mjs` and `node verify-intelligence.mjs`. The browser tests use Chrome, loopback servers and synthetic test fixtures. [Source behavior and verification](V2_PLAN.md#phase-4b-public-analytics)
+
 ## Phase 4A feature-branch frontend
 
 The redesigned branch opens at `/`. Choose **Explore dashboard** or visit `/dashboard` directly. Existing repository, activity, search and operations URLs still work. Administration uses the configured Spring origin. The landing renders without an API connection, and the dashboard explains withdrawn or expired publication. Both shared public URLs still serve the earlier release.

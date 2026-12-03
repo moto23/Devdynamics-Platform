@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, signal } from '@angular/core';
 import { MAX_SNAPSHOT_BYTES, matchesManifest, Snapshot, validManifest, validSnapshot } from './snapshot-contract';
 
 interface Config { publicApiOrigin: string; operatorOrigin: string; publicationUrl?: string }
@@ -7,6 +7,30 @@ type Source = 'snapshot' | 'live';
 @Injectable({ providedIn: 'root' })
 export class SnapshotDelivery implements OnDestroy {
   readonly current = signal<{ snapshot: Snapshot; source: Source } | null>(null);
+  readonly gate = signal<'checking'|'open'|'withdrawn'|'expired'|'invalid'|'missing'>('checking');
+  private readonly exclusions = signal(new Map<string,number>());
+  readonly repositories = computed(() => {
+    const snapshot=this.current()?.snapshot;
+    if (!snapshot) return [];
+    return snapshot.repositories.filter(r => Date.parse(snapshot.generatedAt) > (this.exclusions().get(r.fullName) ?? 0));
+  });
+
+  // A successful scoped public read can invalidate older snapshot rows, even on another route.
+  restrictSnapshot(rows: {fullName:string; publicationExpiresAt:string}[], repository: string) {
+    const snapshot = this.current()?.snapshot;
+    if (!snapshot) return;
+    const now = Date.now();
+    const next = new Map([...this.exclusions()].filter(([,at]) => at >= now - 1_800_000));
+    for (const repo of snapshot.repositories) {
+      if (repository && repo.fullName !== repository) continue;
+      const verified = rows.find(row => row.fullName === repo.fullName);
+      // An older export may outlive a live reading only within the authoritative deadline.
+      if (!verified || Date.parse(verified.publicationExpiresAt) < Date.parse(snapshot.expiresAt)) {
+        next.set(repo.fullName, Math.max(now, Date.parse(snapshot.generatedAt)));
+      }
+    }
+    this.exclusions.set(next);
+  }
   readonly unavailable = signal(false);
   readonly publicationNote = signal('The publication source is currently unavailable.');
   readonly refreshing = signal(false);
@@ -34,7 +58,7 @@ export class SnapshotDelivery implements OnDestroy {
 
   async refresh() {
     const origin = this.config()?.publicApiOrigin;
-    if (!origin) return;
+    if (!origin || ['withdrawn','invalid','checking'].includes(this.gate())) return;
     this.liveRequest?.abort();
     const request = new AbortController();
     this.liveRequest = request;
@@ -48,7 +72,7 @@ export class SnapshotDelivery implements OnDestroy {
           const { text, now } = await this.read(origin + '/api/public/snapshot', MAX_SNAPSHOT_BYTES, 2500, signal);
           const payload: unknown = JSON.parse(text);
           if (!validSnapshot(payload, now)) throw new Error('Invalid live data.');
-          this.adopt(payload, 'live');
+          if (!signal.aborted) this.adopt(payload, 'live');
           return;
         } catch {
           // A timeout or unavailable API does not replace an eligible snapshot.
@@ -70,10 +94,12 @@ export class SnapshotDelivery implements OnDestroy {
       if (publicPointer && (value.publicApiOrigin === '' || approved(value.publicApiOrigin)) &&
           (value.operatorOrigin === '' || approved(value.operatorOrigin))) {
         this.config.set(value as Config);
-        void this.refresh();
       }
     }).catch(() => {});
-    if (this.config()) await this.readManifest();
+    if (this.config()) {
+      await this.readManifest();
+      if (!this.lifetime.signal.aborted) void this.refresh();
+    }
     if (this.lifetime.signal.aborted) return;
     this.unavailable.set(!this.current());
     this.manifestCheck = setInterval(() => {
@@ -93,17 +119,22 @@ export class SnapshotDelivery implements OnDestroy {
       const manifest: unknown = publication ? parsed?.manifest : parsed;
       if (!validManifest(manifest, now)) {
         const deadline = parsed?.manifest?.expiresAt ?? parsed?.expiresAt;
+        this.gate.set(typeof deadline === 'string' && Date.parse(deadline) <= now ? 'expired' : 'invalid');
         this.withdraw(typeof deadline === 'string' && Date.parse(deadline) <= now
           ? 'The snapshot expired. Activity will appear after a fresh publication.'
           : 'The publication could not be verified.');
         return;
       }
       if (manifest.state === 'withdrawn') {
+        this.gate.set('withdrawn');
         this.withdraw('The publisher has withdrawn this snapshot.');
         return;
       }
       const fingerprint = [manifest.id, manifest.sha256, manifest.generatedAt, manifest.expiresAt].join('|');
       if (this.latestManifest === fingerprint) return;
+      this.liveRequest?.abort();
+      this.current.set(null);
+      this.gate.set('checking');
       // A pointer change removes the prior static payload before fetching the replacement.
       this.withdraw();
       const payload = publication
@@ -115,16 +146,21 @@ export class SnapshotDelivery implements OnDestroy {
         .map(value => value.toString(16).padStart(2, '0')).join('');
       if (revision !== this.manifestRead) return;
       if (validSnapshot(snapshot, Math.max(payload.now, Date.now())) && matchesManifest(manifest, snapshot, sha)) {
+        this.gate.set('open');
         this.latestManifest = fingerprint;
         if (this.current()?.source !== 'live' && Date.parse(snapshot.generatedAt) > this.liveObserved) {
           this.adopt(snapshot, 'snapshot');
         }
       } else {
+        this.gate.set('invalid');
         this.withdraw();
       }
     } catch (failure) {
       if (revision !== this.manifestRead) return;
-      if (failure instanceof MissingAsset || failure instanceof SyntaxError) this.withdraw();
+      if (failure instanceof MissingAsset || failure instanceof SyntaxError) {
+        this.gate.set(failure instanceof AbsentAsset && !this.latestManifest && this.gate()==='checking' ? 'missing' : 'invalid');
+        this.withdraw();
+      } else if (this.gate()==='checking') this.gate.set('missing');
       // Preserve an already accepted snapshot during a transient CDN error, up to its original deadline.
       if (!this.current()) this.latestManifest = '';
     }
@@ -132,14 +168,15 @@ export class SnapshotDelivery implements OnDestroy {
   }
 
   private withdraw(note = 'The publication could not be verified.') {
+    if (['withdrawn','invalid','expired'].includes(this.gate())) this.liveRequest?.abort();
     this.publicationNote.set(note);
     this.latestManifest = '';
-    if (this.current()?.source === 'snapshot') this.current.set(null);
+    if (this.current()?.source === 'snapshot' || ['invalid','withdrawn','expired'].includes(this.gate())) this.current.set(null);
     if (!this.current()) this.unavailable.set(true);
   }
 
   private adopt(snapshot: Snapshot, source: Source) {
-    if (this.lifetime.signal.aborted) return;
+    if (this.lifetime.signal.aborted || ['invalid','withdrawn'].includes(this.gate())) return;
     this.current.set(snapshot.repositories.length ? { snapshot, source } : null);
     this.unavailable.set(!snapshot.repositories.length);
     if (!snapshot.repositories.length) this.publicationNote.set('The source returned no eligible public repositories.');
@@ -164,7 +201,7 @@ export class SnapshotDelivery implements OnDestroy {
   private async read(url: string, cap: number, timeout: number, signal: AbortSignal) {
     const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
       cache: 'no-store', credentials: 'omit', redirect: 'error' });
-    if (response.status === 404 || response.status === 410) throw new MissingAsset();
+    if (response.status === 404 || response.status === 410) throw new AbsentAsset();
     if (!response.ok) throw new Error('Unavailable.');
     if (!response.headers.get('content-type')?.includes('application/json')) throw new MissingAsset();
     const reader = response.body?.getReader();
@@ -203,3 +240,5 @@ export class SnapshotDelivery implements OnDestroy {
 }
 
 class MissingAsset extends Error {}
+
+class AbsentAsset extends MissingAsset {}

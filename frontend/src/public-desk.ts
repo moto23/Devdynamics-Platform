@@ -1,12 +1,15 @@
-import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Heatmap, Timeline } from './charts';
+import type { Screen } from './public-intelligence';
+import { PublicAnalysis } from './public-analysis';
 import { SnapshotDelivery } from './snapshot-delivery';
 
 @Component({
-  imports: [RouterLink, Heatmap, Timeline],
+  imports: [RouterLink, Heatmap, Timeline, PublicAnalysis],
   template: `
+    @if (specialized()) { <dd-public-analysis [screen]="specialized()!"/> } @else {
     <section class="surface public-overview">
       <h1>{{title()}}</h1>
       @if (delivery.current(); as data) {
@@ -30,28 +33,12 @@ import { SnapshotDelivery } from './snapshot-delivery';
       }
     </section>
     @if (delivery.current(); as data) {
-      @if (screen() === 'search') {
-        <section class="surface public-overview">
-          <p>Search requires the live API. Use a commit SHA prefix or an exact pull request number.</p>
-          <form (submit)="lookup($event)">
-            <label>Repository <select name="repository">
-              @for (repo of data.snapshot.repositories; track repo.fullName) {
-                <option [value]="repo.fullName" [selected]="repo.fullName === selection()">{{repo.fullName}}</option>
-              }
-            </select></label>
-            <label>Reference <input name="q" type="text" maxlength="64" pattern="[0-9a-fA-F]+" required></label>
-            <button type="submit">Search live</button>
-          </form>
-          @if (notice()) { <p role="status">{{notice()}}</p> }
-          <ul>@for (hit of eligibleHits(); track hit.url) { <li><a [href]="hit.url">{{hit.type}} {{hit.reference}}</a></li> }</ul>
-        </section>
-      } @else {
         <section class="surface public-overview">
           <form (submit)="filter($event)">
             @if (screen() !== 'detail') {
               <label>Repository <select name="repository">
                 <option value="">All approved repositories</option>
-                @for (repo of data.snapshot.repositories; track repo.fullName) {
+                @for (repo of delivery.repositories(); track repo.fullName) {
                   <option [value]="repo.fullName" [selected]="repo.fullName === selection()">{{repo.fullName}}</option>
                 }
               </select></label>
@@ -88,10 +75,7 @@ import { SnapshotDelivery } from './snapshot-delivery';
             }
           </section>
         }
-        @if (screen() === 'system') {
-          <p>Source status above reflects the delivery response. Server and sync diagnostics are available in the operator workspace.</p>
-        }
-      }
+    }
     }
   `,
   styles: [`
@@ -110,13 +94,14 @@ export class PublicDesk {
   private readonly path = toSignal(this.route.paramMap, { initialValue: this.route.snapshot.paramMap });
   private readonly data = toSignal(this.route.data, { initialValue: this.route.snapshot.data });
   readonly screen = computed<string>(() => this.data()['screen']);
+  readonly specialized = computed(() => ['commits','pulls','contributors','system','repositories','search'].includes(this.screen()) ? this.screen() as Screen : null);
   readonly title = computed(() => ({ overview: 'Engineering overview', repositories: 'Repositories', detail: 'Repository detail',
     commits: 'Commits', pulls: 'Pull requests', contributors: 'Contributors', search: 'Search activity', system: 'Delivery status'
   } as Record<string, string>)[this.screen()]);
   readonly selection = computed(() => this.path().get('id')?.replace('~', '/') ?? this.query().get('repository') ?? '');
   readonly from = computed(() => this.query().get('from') ?? '');
   readonly to = computed(() => this.query().get('to') ?? '');
-  readonly repositories = computed(() => (this.delivery.current()?.snapshot.repositories ?? [])
+  readonly repositories = computed(() => this.delivery.repositories()
     .filter(repo => !this.selection() || repo.fullName === this.selection()));
   readonly days = computed(() => {
     const days = new Map<string, { date: string; commits: number; opened: number; merged: number }>();
@@ -133,17 +118,7 @@ export class PublicDesk {
   readonly commitTimeline = computed(() => this.days().map(row => ({ date: row.date, value: row.commits })));
   readonly mergeTimeline = computed(() => this.days().map(row => ({ date: row.date, value: row.merged })));
   readonly heatmap = computed(() => this.days().map(row => ({ date: row.date, commits: row.commits })));
-  readonly notice = signal('');
-  readonly hits = signal<{ type: string; reference: string; url: string }[]>([]);
-  private readonly searchRepository = signal('');
-  readonly eligibleHits = computed(() => this.delivery.current()?.snapshot.repositories
-    .some(repo => repo.fullName === this.searchRepository()) ? this.hits() : []);
-  private search?: AbortController;
-
-  constructor() {
-    this.delivery.start();
-    inject(DestroyRef).onDestroy(() => this.search?.abort());
-  }
+  constructor() { this.delivery.start(); }
 
   filter(event: Event) {
     event.preventDefault();
@@ -153,35 +128,4 @@ export class PublicDesk {
     } });
   }
 
-  async lookup(event: Event) {
-    event.preventDefault();
-    this.search?.abort();
-    this.hits.set([]);
-    const config = this.delivery.config();
-    const fields = new FormData(event.target as HTMLFormElement);
-    const repo = String(fields.get('repository') ?? ''), q = String(fields.get('q') ?? '');
-    if (!config || !/^[0-9a-fA-F]{1,64}$/.test(q)) {
-      this.notice.set('Live search is unavailable or the reference is invalid.');
-      return;
-    }
-    const request = new AbortController();
-    this.search = request;
-    this.searchRepository.set(repo);
-    this.notice.set('Searching live…');
-    try {
-      const params = new URLSearchParams({ repository: repo, q, size: '25' });
-      const response = await fetch(config.publicApiOrigin + '/api/public/search?' + params,
-        { signal: AbortSignal.any([request.signal, AbortSignal.timeout(2500)]), credentials: 'omit', redirect: 'error' });
-      if (!response.ok) throw new Error('Search unavailable.');
-      const values = await response.json();
-      if (!Array.isArray(values)) throw new Error('Invalid response.');
-      if (request.signal.aborted || !this.delivery.current()?.snapshot.repositories.some(item => item.fullName === repo)) return;
-      this.hits.set(values.filter(hit => hit && typeof hit.reference === 'string' &&
-        ((hit.type === 'commit' && /^[0-9a-f]+$/.test(hit.reference) && hit.url === 'https://github.com/' + repo + '/commit/' + hit.reference) ||
-          (hit.type === 'pull-request' && /^\d+$/.test(hit.reference) && hit.url === 'https://github.com/' + repo + '/pull/' + hit.reference))));
-      this.notice.set(this.hits().length ? '' : 'No public matches.');
-    } catch {
-      if (!request.signal.aborted) this.notice.set('Live search is unavailable. Snapshot analytics remain available while eligible.');
-    }
-  }
 }

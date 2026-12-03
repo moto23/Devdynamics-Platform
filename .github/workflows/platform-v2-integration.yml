@@ -111,8 +111,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           npm run build:static
-          node --test snapshot-contract.test.mjs
+          node --test snapshot-contract.test.mjs intelligence-contract.test.mjs
           node verify-static.mjs
+          node verify-intelligence.mjs
       - name: Stage and validate snapshot preview
         if: inputs.snapshot_preview || contains(github.event.head_commit.message, '[snapshot preview]') || contains(github.event.head_commit.message, '[github pilot]')
         working-directory: frontend
