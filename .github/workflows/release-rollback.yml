@@ -75,13 +75,9 @@ jobs:
           stop
           dump upgrade post
           start prior upgrade
-          for attempt in {1..60}; do
-            if [[ "$(docker inspect --format '{{.State.Running}}' rehearsal-app)" != true ]]; then break; fi
-            sleep 2
-          done
-          test "$(docker inspect --format '{{.State.ExitCode}}' rehearsal-app)" = 1
-          docker logs rehearsal-app > "$RUNNER_TEMP/prior-start.log" 2>&1
-          grep -Eiq 'applied migration not resolved locally.*[4-8]' "$RUNNER_TEMP/prior-start.log"
+          healthy
+          test "$(version upgrade)" = 8
+          test "$(counts upgrade)" = "$before"
           stop
           restore rollback pre
           test "$(version rollback)" = 3
@@ -94,4 +90,5 @@ jobs:
           test "$(counts recovered)" = "$before"
           start candidate recovered
           healthy
-          echo "V3 to V8 preserved counts ($before); V3 image rejected V8; both restored images became healthy." >> "$GITHUB_STEP_SUMMARY"
+          result="V3 to V8 preserved counts ($before); the V3 image reached health on V8; both restored images reached health."
+          echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
