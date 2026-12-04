@@ -130,7 +130,9 @@ jobs:
         run: |
           npx --no-install playwright install --with-deps chromium firefox webkit
           failed=0
-          for engine in chromium firefox webkit; do node verify-release.mjs "$engine" || failed=1; done
+          node verify-release.mjs chromium || failed=1
+          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 node verify-release.mjs firefox || failed=1
+          node verify-release.mjs webkit || failed=1
           exit "$failed"
       - name: Retain fixture-only release review
         if: always() && contains(github.event.head_commit.message, '[release qa]')

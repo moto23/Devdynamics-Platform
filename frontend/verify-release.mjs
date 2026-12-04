@@ -87,9 +87,12 @@ function host(publicOnly) {
 const servers=[host(false),host(true)];
 const [operator,viewer]=await Promise.all(servers.map(async s=>{await new Promise(done=>s.listen(0,'127.0.0.1',done));return 'http://127.0.0.1:'+s.address().port;}));
 const findings=[],screens=[],errors=[];
-let browser, activePage;
+let browser, activePage, checking;
 try {
-  browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium' && process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
+  const launch = {};
+  if (engine === 'chromium' && process.env.CHROME_PATH) launch.executablePath = process.env.CHROME_PATH;
+  if (engine === 'firefox' && process.env.DISPLAY) launch.headless = false;
+  browser=await ({chromium,firefox,webkit}[engine]).launch(launch);
   const axePath=createRequire(import.meta.url).resolve('axe-core/axe.min.js');
   for(const [width,colorScheme] of [[390,'light'],[768,'dark'],[1440,'light']]) {
     reset();
@@ -100,6 +103,7 @@ try {
     const button=name=>page.getByRole('button',{name,exact:true});
     const wait=text=>page.getByText(text,{exact:true}).first().waitFor();
     async function check(name) {
+      checking = {width, colorScheme, name};
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,name+' overflow');
       if (!await page.evaluate(()=>!!window.axe)) await page.addScriptTag({path:axePath});
       const violations=await page.evaluate(async()=>(await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>({rule:v.id,targets:v.nodes.map(n=>[n.target,n.failureSummary])})));
@@ -188,12 +192,13 @@ try {
   await writeFile(resolve(artifacts,'checks.json'),JSON.stringify({engine,version:browser.version(),screens,findings,errors,forbidden},null,2));
   assert.deepEqual(errors,[]);assert.deepEqual(forbidden,[]);assert.deepEqual(findings,[]);
 } catch (failure) {
+  console.error(JSON.stringify({engine, checking, completed:screens.at(-1), error:String(failure), errors}));
   if (activePage && !activePage.isClosed()) {
     console.error(JSON.stringify({engine,completed:screens.at(-1),errors,form:await activePage.evaluate(()=>({
       heading:document.querySelector('main h2')?.textContent,selected:document.querySelector('.registry select')?.value,
       status:document.querySelector('.notice')?.textContent,alert:document.querySelector('.problem')?.textContent
-    }))}));
-    await activePage.screenshot({path:resolve(artifacts,'failure.png')});
+    })).catch(()=>null)}));
+    await activePage.screenshot({path:resolve(artifacts,'failure.png'),timeout:3000}).catch(()=>{});
   }
   throw failure;
 } finally {await browser?.close();for(const s of servers){s.closeAllConnections();s.close();}}
