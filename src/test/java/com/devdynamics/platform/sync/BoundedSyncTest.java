@@ -91,6 +91,29 @@ class BoundedSyncTest {
     }
 
     @Test
+    void authenticatedPageWaitsForCurrentAnonymousVerificationAndRetainsTheRowEpoch() {
+        var saved = new Job(1, 23, Phase.COMMITS, PAGE.toString(), END, 0, "owner/project", true,
+                null, null, new Plan(true, null, 7, 9, 7, 700, 90, null, 1, 0, 0),
+                "23", 7L, true, null, null);
+        when(store.next()).thenReturn(Optional.of(saved), Optional.of(saved));
+        when(github.authenticatedPublicFetchEnabled()).thenReturn(true);
+        when(store.hasCurrentPublicFetchVerification(saved)).thenReturn(false, true);
+        var rows = List.of(new GitHubClient.Commit("abc", "Fixture", "Fixture", END, null));
+        when(github.commits(PAGE, true)).thenReturn(new GitHubClient.Page<>(rows, NEXT, null));
+        when(store.saveCommits(23, rows, 7L)).thenReturn(Counts.NONE);
+        assertTrue(worker.processNext());
+        verify(store).waitForPublicFetchVerification(saved);
+        verify(github, never()).commits(PAGE, true);
+        verify(store, never()).beginRequest(saved);
+        assertTrue(worker.processNext());
+        var order = inOrder(github, store);
+        order.verify(github).requirePublicFeed(PAGE, "23", "commits");
+        order.verify(github).commits(PAGE, true);
+        order.verify(store).saveCommits(23, rows, 7L);
+        order.verify(store).progress(saved, Phase.COMMITS, NEXT, END, null, Counts.NONE);
+    }
+
+    @Test
     void aReplacementWorkerRewindsTheMovingPullFeedWithoutCompletingTheWatermark() {
         URI first = URI.create("https://api.github.com/repositories/23/pulls?sort=updated&per_page=25");
         Instant start = END.minusSeconds(3600);

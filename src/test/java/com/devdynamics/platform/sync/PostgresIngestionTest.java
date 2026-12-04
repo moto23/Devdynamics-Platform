@@ -1,6 +1,7 @@
 package com.devdynamics.platform.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -80,6 +81,12 @@ class PostgresIngestionTest {
             var next = transaction.execute(status -> store.next().orElseThrow());
             assertTrue(next.plan().backfill());
             assertEquals(next.id(), store.latest(id).orElseThrow().id());
+            assertTrue(store.hasCurrentPublicFetchVerification(next));
+            jdbc.sql("UPDATE tracked_repositories SET public_verified_at = now() - interval '29 minutes 45 seconds' WHERE id = :id")
+                    .param("id", id).update();
+            assertFalse(store.hasCurrentPublicFetchVerification(next));
+            store.verifyPublication(id, next.publicationEpoch());
+            assertTrue(store.hasCurrentPublicFetchVerification(next));
             try (var otherWorker = Executors.newSingleThreadExecutor()) {
                 transaction.executeWithoutResult(status -> {
                     var claimed = store.next().orElseThrow();

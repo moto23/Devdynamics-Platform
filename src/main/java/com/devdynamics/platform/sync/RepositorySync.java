@@ -142,6 +142,12 @@ class RepositorySync {
             return;
         }
         boolean bounded = job.plan() != null;
+        boolean verifiedPublicFetch = publicOnly && job.phase() != Phase.METADATA
+                && github.authenticatedPublicFetchEnabled();
+        if (verifiedPublicFetch && !store.hasCurrentPublicFetchVerification(job)) {
+            store.waitForPublicFetchVerification(job);
+            return;
+        }
         if (bounded) {
             if (budgetReached(job, Instant.now())) {
                 if (job.recent()) store.finishRecent(job, true, Counts.NONE, null);
@@ -186,6 +192,7 @@ class RepositorySync {
                 }
                 case COMMITS -> {
                     URI url = URI.create(job.nextUrl());
+                    if (verifiedPublicFetch) github.requirePublicFeed(url, job.externalId(), "commits");
                     var page = bounded ? github.commits(url, publicOnly) : github.commits(url);
                     recordPage(job, page);
                     Counts counts = bounded ? store.saveCommits(job.repositoryId(), page.items(), job.publicationEpoch())
@@ -198,6 +205,7 @@ class RepositorySync {
                 }
                 case PULLS -> {
                     URI url = URI.create(job.nextUrl());
+                    if (verifiedPublicFetch) github.requirePublicFeed(url, job.externalId(), "pulls");
                     Instant start = job.pullsWindowStart() != null ? job.pullsWindowStart()
                             : since(job, job.pullsSyncedThrough(), job.windowEnd());
                     var page = bounded ? github.pulls(url, start, job.windowEnd(), publicOnly, true, job.plan().backfill())
@@ -215,6 +223,7 @@ class RepositorySync {
                     // A process change restarts the unstable listing at its first page with the original bounds.
                     URI url = worker.equals(job.recentWorker()) ? URI.create(job.nextUrl())
                             : github.recentPullsUrl(resource(job), job.plan().pageSize());
+                    if (verifiedPublicFetch) github.requirePublicFeed(url, job.externalId(), "pulls");
                     var page = github.recentPulls(url, job.pullsWindowStart(), job.windowEnd(), publicOnly);
                     recordPage(job, page);
                     Counts counts = store.savePulls(job.repositoryId(), page.items(), job.publicationEpoch());
@@ -229,6 +238,8 @@ class RepositorySync {
             }
         } catch (GitHubQuota.Deferred deferred) {
             store.deferReservedRequest(job, deferred.retryAt);
+        } catch (GitHubClient.PublicFetchAuthorizationFailure failure) {
+            store.pause(job, "PAUSED", failure.getMessage(), null, false);
         } catch (GitHubClient.Failure failure) {
             if (bounded && failure.accessLost) {
                 store.revokeObservedPublication(job.repositoryId());

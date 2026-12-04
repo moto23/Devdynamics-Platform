@@ -20,6 +20,37 @@ import org.springframework.web.client.RestClient;
 
 class GitHubClientTest {
     @Test
+    void optInPublicCredentialIsOnlyUsedForTheFeedAndRequiresExplicitEmptyScopes() {
+        var requests = new AtomicInteger();
+        var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+            int attempt = requests.incrementAndGet();
+            if (attempt <= 2) {
+                assertNull(request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+                return json(HttpStatus.OK, """
+                        {"id":23,"default_branch":"main","private":false}
+                        """);
+            }
+            assertEquals("Bearer ghp_testtoken", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            var response = json(HttpStatus.OK, """
+                    [{"sha":"abc","commit":{"author":{"name":"Fixture","date":"2026-01-05T00:00:00Z"},
+                        "message":"commit"},"author":null}]
+                    """);
+            if (attempt == 3) response.getHeaders().set("X-OAuth-Scopes", "");
+            if (attempt == 4) response.getHeaders().set("X-OAuth-Scopes", "repo");
+            return response;
+        }), "ordinary-token", null, "ghp_testtoken");
+        github.visibility("owner/project");
+        github.metadata("owner/project", true);
+        github.requirePublicFeed(URI.create("https://api.github.com/repositories/23/commits?page=2"), "23", "commits");
+        assertThrows(GitHubClient.Failure.class, () -> github.requirePublicFeed(
+                URI.create("https://api.github.com/repositories/24/commits?page=2"), "23", "commits"));
+        assertEquals("abc", github.commits(URI.create("https://api.github.com/repositories/23/commits"), true).items().getFirst().sha());
+        assertThrows(GitHubClient.Failure.class, () -> github.head("23", true));
+        assertThrows(GitHubClient.Failure.class, () -> github.head("23", true));
+        assertEquals(5, requests.get());
+    }
+
+    @Test
     void updatedOrderIncludesLowerBoundaryTiesAndDefersEditsAfterTheFrozenWindow() {
         var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
             assertTrue(request.getURI().getQuery().contains("sort=updated&direction=desc"));

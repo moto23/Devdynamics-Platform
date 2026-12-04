@@ -271,6 +271,26 @@ class SyncStore {
         metrics.transition("rate_limited");
     }
 
+    boolean hasCurrentPublicFetchVerification(Job job) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM public_github_repositories p
+                    JOIN tracked_repositories r ON r.id = p.id
+                    WHERE p.id = :id AND p.publication_epoch = :epoch AND r.external_id = :external
+                      AND p.public_verified_at > clock_timestamp() - interval '29 minutes 30 seconds'
+                )
+                """).param("id", job.repositoryId()).param("epoch", job.publicationEpoch())
+                .param("external", job.externalId()).query(Boolean.class).single();
+    }
+
+    void waitForPublicFetchVerification(Job job) {
+        jdbc.sql("""
+                UPDATE sync_runs SET status = 'RETRYING', retry_at = clock_timestamp() + interval '60 seconds',
+                    error = 'Waiting for current anonymous public verification.', slice_started_at = NULL
+                WHERE id = :id
+                """).param("id", job.id()).update();
+    }
+
     void recentWorker(Job job, UUID worker) {
         jdbc.sql("UPDATE sync_runs SET recent_worker = :worker WHERE id = :id")
                 .param("worker", worker).param("id", job.id()).update();
