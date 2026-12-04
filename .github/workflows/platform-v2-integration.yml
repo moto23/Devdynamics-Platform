@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   disposable-integration:
-    if: github.ref == 'refs/heads/feature/platform-v2' && !contains(github.event.head_commit.message, '[firefox qa]') && !contains(github.event.head_commit.message, '[github expansion]')
+    if: github.ref == 'refs/heads/feature/platform-v2' && !contains(github.event.head_commit.message, '[firefox qa]') && !contains(github.event.head_commit.message, '[github expansion]') && !contains(github.event.head_commit.message, '[release rollback]')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     services:

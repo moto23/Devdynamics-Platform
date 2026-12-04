@@ -1,0 +1,97 @@
+name: Disposable release rollback
+
+on:
+  push:
+    branches: [feature/platform-v2]
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    if: contains(github.event.head_commit.message, '[release rollback]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build release and prior V3 images from their Dockerfiles
+        run: |
+          mkdir "$RUNNER_TEMP/prior"
+          git archive 40480d2 | tar -x -C "$RUNNER_TEMP/prior"
+          docker build -t prior:rehearsal "$RUNNER_TEMP/prior"
+          docker build -t candidate:rehearsal .
+      - name: Rehearse pre-migration recovery and post-migration recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f rehearsal-app rehearsal-db >/dev/null 2>&1 || true; rm -f "$RUNNER_TEMP/pre.dump" "$RUNNER_TEMP/post.dump"' EXIT
+          docker network create rehearsal
+          docker run -d --name rehearsal-db --network rehearsal -e POSTGRES_PASSWORD=disposable-only postgres:17
+          db() { docker exec -i -e PGPASSWORD=disposable-only rehearsal-db "$@"; }
+          for attempt in {1..30}; do
+            if db pg_isready -h 127.0.0.1 -U postgres --quiet; then break; fi
+            sleep 1
+          done
+          sql() { db psql -h 127.0.0.1 -U postgres -XAtq -v ON_ERROR_STOP=1 -d "$1" -c "$2"; }
+          start() {
+            docker run -d --name rehearsal-app --network rehearsal -p 127.0.0.1:8080:8080 \
+              -e SPRING_DATASOURCE_URL="jdbc:postgresql://rehearsal-db:5432/$2" \
+              -e SPRING_DATASOURCE_USERNAME=postgres -e SPRING_DATASOURCE_PASSWORD=disposable-only \
+              -e DEVDYNAMICS_ADMIN_KEY=disposable-rehearsal-only -e DEVDYNAMICS_SCHEDULE_ENABLED=false "$1:rehearsal"
+          }
+          healthy() {
+            for attempt in {1..60}; do
+              if curl -fsS --max-time 2 http://127.0.0.1:8080/actuator/health 2>/dev/null | grep -q '"UP"'; then return; fi
+              if [[ "$(docker inspect --format '{{.State.Running}}' rehearsal-app)" != true ]]; then break; fi
+              sleep 2
+            done
+            docker logs rehearsal-app
+            return 1
+          }
+          stop() { docker rm -f rehearsal-app >/dev/null; }
+          version() { sql "$1" "SELECT max(version::integer) FROM flyway_schema_history WHERE success"; }
+          counts() { sql "$1" "SELECT (SELECT count(*) FROM tracked_repositories), (SELECT count(*) FROM commits), (SELECT count(*) FROM pull_requests)"; }
+          dump() { db pg_dump -h 127.0.0.1 -U postgres --format=custom "$1" > "$RUNNER_TEMP/$2.dump"; }
+          restore() {
+            sql postgres "CREATE DATABASE $1"
+            db pg_restore -h 127.0.0.1 -U postgres --exit-on-error -d "$1" < "$RUNNER_TEMP/$2.dump"
+          }
+          sql postgres "CREATE DATABASE upgrade"
+          start prior upgrade
+          healthy
+          test "$(version upgrade)" = 3
+          curl -fsS -X POST -H 'X-Admin-Key: disposable-rehearsal-only' http://127.0.0.1:8080/api/v1/demo >/dev/null
+          before="$(counts upgrade)"
+          [[ "$before" =~ ^[1-9][0-9]*\|[1-9][0-9]*\|[1-9][0-9]*$ ]]
+          stop
+          dump upgrade pre
+          start candidate upgrade
+          healthy
+          test "$(version upgrade)" = 8
+          test "$(counts upgrade)" = "$before"
+          stop
+          dump upgrade post
+          start prior upgrade
+          for attempt in {1..60}; do
+            if [[ "$(docker inspect --format '{{.State.Running}}' rehearsal-app)" != true ]]; then break; fi
+            sleep 2
+          done
+          test "$(docker inspect --format '{{.State.ExitCode}}' rehearsal-app)" = 1
+          docker logs rehearsal-app > "$RUNNER_TEMP/prior-start.log" 2>&1
+          grep -Eiq 'applied migration not resolved locally.*[4-8]' "$RUNNER_TEMP/prior-start.log"
+          stop
+          restore rollback pre
+          test "$(version rollback)" = 3
+          test "$(counts rollback)" = "$before"
+          start prior rollback
+          healthy
+          stop
+          restore recovered post
+          test "$(version recovered)" = 8
+          test "$(counts recovered)" = "$before"
+          start candidate recovered
+          healthy
+          echo "V3 to V8 preserved counts ($before); V3 image rejected V8; both restored images became healthy." >> "$GITHUB_STEP_SUMMARY"
