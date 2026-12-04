@@ -1,12 +1,20 @@
 # DevDynamics Platform
 
-**[Open the live demo](https://devdynamics-platform.onrender.com/)** · [API documentation](#repository-api) · [Interview notes](docs/interview-notes.md)
+**[Open the live demo](https://devdynamics-platform.onrender.com/)** · **[Open the public GitHub dashboard](https://devdynamics-v2-static-preview.vercel.app/dashboard)** · [API documentation](#repository-api) · [Interview notes](docs/interview-notes.md)
 
 DevDynamics turns GitHub activity into repository, commit, pull request, and contributor analytics. The public demo is read-only and uses labeled sample data.
 
 [![DevDynamics engineering overview with demo repository metrics, activity timeline and contribution heatmap](docs/stage4/overview-1440.png)](docs/stage4/overview-1440.png)
 
 [Search results screenshot](docs/stage4/search-1440.png) · [Tablet screenshot](docs/stage4/overview-768.png) · [Mobile screenshot](docs/stage4/overview-390.png)
+
+## Production release
+
+The existing Render URL and independent Vercel viewer run release `d60c06c`. Render deploy `dep-dc9b3jrrjlhs73bqh2lg` applied Flyway V4–V8 on PostgreSQL 18 after the encrypted pre-release backup was restored and checked on isolated PostgreSQL 18. Hosted HTTPS checks verified operator sign-in and logout, session rotation, CSRF and credential-free public CORS. Vercel deploy `dpl_BTrRq2NPnJMsf8mkGtmm9ghpATfg` serves the public dashboard and keeps administration on the Render origin.
+
+Scheduled ingestion remains disabled. Render Free can sleep, and snapshot data is suppressed when the manifest expires, is withdrawn, or fails validation. The static shell stays available in those states.
+
+The 4 December 2026 production pilot completed a 21-day Micrometer backfill and stored 93 unique commits and 78 unique pull requests. The backfill used four GitHub requests in 6.903 seconds with zero retries or failures. PostgreSQL counts matched the completed run and the published snapshot. The initial snapshot had an 18:45 IST expiry deadline. Coverage is limited to Micrometer until more repositories are approved and synchronized.
 
 ## Phase 4C operator workspace
 
@@ -24,7 +32,7 @@ From `frontend`, run `npm run build:static`, `node --test snapshot-contract.test
 
 ## Phase 4A feature-branch frontend
 
-The redesigned branch opens at `/`. Choose **Explore dashboard** or visit `/dashboard` directly. Existing repository, activity, search and operations URLs still work. Administration uses the configured Spring origin. The landing renders without an API connection, and the dashboard explains withdrawn or expired publication. Both shared public URLs still serve the earlier release.
+The redesigned application opens at `/`. Choose **Explore dashboard** or visit `/dashboard` directly. Existing repository, activity, search and operations URLs still work. Administration uses the configured Spring origin. The landing renders without an API connection, and the dashboard explains withdrawn or expired publication.
 
 Inspect the original hero, themes and responsive screenshots in the [design notes](frontend/DESIGN.md#phase-4a-observatory). To reproduce the browser checks, run `npm run build:static`, `node verify-static.mjs` and `node verify-observatory.mjs` in `frontend` with Node 24 and Chrome. All test servers bind to loopback. See the [Phase 4A measurements](V2_PLAN.md#phase-4a-visual-foundation).
 
@@ -167,7 +175,7 @@ Build from `frontend/` with `npm run build:static`. Set `DEVDYNAMICS_PUBLIC_API_
 
 Stage an approved export alongside that build with `node prepare-delivery.mjs --snapshot <file>`. It validates the schema, byte size and expiry, stages the versioned payload, then atomically replaces the SHA-256-bound manifest. An empty or expired export cannot be staged as published. `node prepare-delivery.mjs --withdraw` replaces the pointer with a withdrawal and removes staged versions. The publishing destination must publish the directory as one release and purge its old CDN artifacts where supported. Keep exports out of Git and do not extend their deadlines during packaging. Downloaded copies cannot be recalled.
 
-The static viewer checks its manifest independently of Spring, rechecks it every 30 seconds while visible, and hides invalid, revoked or expired data. It tries live refresh in the background with three bounded attempts; live search requires an available API. A valid observed live response supersedes earlier cached content, including an empty eligibility result. The hard deadline is the earliest included repository’s existing 30-minute visibility deadline. Infrequent refresh therefore leaves deliberate gaps when live data is unavailable. The shell still loads. The preview workflow uses at most 60 anonymous GitHub API reads, exports only from disposable PostgreSQL and uploads a one-day review artifact. Its contents still expire at the original deadline. The manual trigger becomes available when the workflow exists on the default branch. Feature-only CI can opt in using the documented commit marker. No production schedule or hosting cutover is enabled.
+The static viewer checks its manifest independently of Spring, rechecks it every 30 seconds while visible, and hides invalid, revoked or expired data. It tries live refresh in the background with three bounded attempts; live search requires an available API. A valid observed live response supersedes earlier cached content, including an empty eligibility result. The hard deadline is the earliest included repository’s existing 30-minute visibility deadline. Infrequent refresh therefore leaves deliberate gaps when live data is unavailable. The shell still loads. The preview workflow uses at most 60 anonymous GitHub API reads, exports only from disposable PostgreSQL and uploads a one-day review artifact. Its contents still expire at the original deadline. The manual trigger becomes available when the workflow exists on the default branch. Feature-only CI can opt in using the documented commit marker. Production snapshot publication is manual. Scheduled production refresh remains disabled.
 
 ## Analytics API
 
