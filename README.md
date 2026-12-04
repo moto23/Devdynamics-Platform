@@ -12,6 +12,8 @@ DevDynamics turns GitHub activity into repository, commit, pull request, and con
 
 The Spring Boot origin serves the session-authenticated operator at `/operator`. Its overview shows queue, search and publication readings. Repository settings, bounded sync controls and publication decisions share a searchable registry. The independent static build includes public analytics only. The release review contains measured landing timings, verification limits and the cutover and rollback procedure. [Phase 4C release review](docs/phase4c-release.md)
 
+Isolated release acceptance exercised the combined browser against Spring Security and PostgreSQL 17. Chromium, WebKit and the pinned Firefox build each passed 42 responsive accessibility checks. [Browser and database results](docs/phase4c-release.md#verification-and-review)
+
 ## Phase 4B public analytics
 
 On the independent static build, open the activity atlas at `/commits`, contributor constellation at `/contributors`, PR intelligence at `/pulls`, coverage at `/repositories`, public operations at `/system`, or reference lookup at `/search`. Public identifiers link to GitHub. Filters, selected days and graph nodes are shareable in the URL. Search takes a repository and a SHA prefix or exact PR number. Numeric input can match either.

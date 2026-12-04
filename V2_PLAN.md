@@ -4,6 +4,8 @@
 
 The combined build now provides four operator sections with protected session reads, in-memory CSRF, single-flight mutations, deadline-based clearing and exact-name removal. Static builds exclude the operator route and component. In five cold mobile contexts per version the orbital poster remained the LCP element. Counterbalanced local LCP medians were 1,968 ms for 4B and 1,988 ms for 4C. Static initial assets fell from 310.76 to 273.72 kB. Every sample recorded zero CLS. Production cutover is on hold pending isolated HTTPS and device acceptance. [Samples, release procedure and rollback](docs/phase4c-release.md)
 
+Isolated acceptance exercised 40 distinct Java tests across two invocations, seven frontend contracts, both Angular builds and 42 release checks per browser on Chromium 159, WebKit 27.2 and Firefox 142.0.1. Firefox 159 crashed in its sign-in accessibility scan. The release decision remains NO-GO for production cutover. [Verification and remaining limitations](docs/phase4c-release.md#verification-and-review)
+
 ## Phase 4B public analytics
 
 The static viewer consumes the existing public GET endpoints under `/api/public`: `analytics/atlas`, `analytics/constellation`, `analytics/pr-intelligence`, `analytics/coverage`, `operations` and `search`. The application adds no runtime backend changes or dependencies. The API client applies a three-second timeout per request, a 256 KiB response cap, cancellation, DTO validation, repository binding and exact GitHub link checks. Coverage precedes specialized reads. Live results are cleared on filter or route changes and expire by the earliest coverage deadline or 60 seconds. Visitors can explicitly refresh their reading.
