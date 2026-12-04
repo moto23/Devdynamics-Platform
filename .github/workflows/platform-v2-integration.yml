@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   disposable-integration:
-    if: github.ref == 'refs/heads/feature/platform-v2' && !contains(github.event.head_commit.message, '[firefox qa]')
+    if: github.ref == 'refs/heads/feature/platform-v2' && !contains(github.event.head_commit.message, '[firefox qa]') && !contains(github.event.head_commit.message, '[github expansion]')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     services:
@@ -217,6 +217,53 @@ jobs:
         with:
           name: firefox-release-review
           path: target/phase4c-review/firefox/
+          retention-days: 7
+  historical-expansion:
+    if: github.ref == 'refs/heads/feature/platform-v2' && contains(github.event.head_commit.message, '[github expansion]')
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [spring-boot, spring-framework, angular, micrometer, prometheus, grafana]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: devdynamics_test
+          POSTGRES_USER: devdynamics_test
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U devdynamics_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Backfill a verified public repository anonymously
+        run: |
+          sh ./mvnw -v || sh ./mvnw -v
+          sh ./mvnw -B -ntp -Dtest=GitHubScaleTest#expandOnePublicRepository test
+        env:
+          DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
+          DEVDYNAMICS_TEST_DB_USER: devdynamics_test
+          DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
+          DEVDYNAMICS_SCALE_MODE: phase5b
+          DEVDYNAMICS_SCALE_REPOSITORY: ${{ matrix.repository }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase5b-${{ matrix.repository }}
+          path: target/github-phase5b.json
+          if-no-files-found: error
           retention-days: 7
   compare-pull-feeds:
     if: github.ref == 'refs/heads/feature/platform-v2' && contains(github.event.head_commit.message, '[github scale]')

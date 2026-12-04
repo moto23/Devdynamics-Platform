@@ -155,6 +155,65 @@ class GitHubScaleTest {
     }
 
     private record Candidate(String name, int days) {}
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_SCALE_MODE", matches = "phase5b")
+    void expandOnePublicRepository() throws Exception {
+        var candidates = Map.of("spring-boot", new Candidate("spring-projects/spring-boot", 175),
+                "spring-framework", new Candidate("spring-projects/spring-framework", 650),
+                "angular", new Candidate("angular/angular", 170),
+                "micrometer", new Candidate("micrometer-metrics/micrometer", 450),
+                "prometheus", new Candidate("prometheus/prometheus", 210),
+                "grafana", new Candidate("grafana/grafana", 29));
+        var candidate = java.util.Objects.requireNonNull(candidates.get(System.getenv("DEVDYNAMICS_SCALE_REPOSITORY")));
+        try (var lab = new Lab(54, "")) {
+            long id = lab.repository(candidate.name());
+            lab.store.publication(id, true);
+            lab.store.policy(id, new SyncStore.Policy(null, candidate.days(), 9, 7, 700, 90));
+            assertEquals(1, lab.store.enqueue(id, true));
+            assertEquals(0, lab.store.enqueue(id, true));
+            Instant started = Instant.now();
+            int resumes = 0;
+            for (int tick = 0; tick < 90 && lab.requests.get() < 54 && elapsed(started) < 150_000; tick++) {
+                if (Boolean.TRUE.equals(lab.tx.execute(status -> lab.worker.processNext()))) continue;
+                var checkpoint = lab.store.latest(id).orElseThrow();
+                if (!"PAUSED".equals(checkpoint.status()) || !"Slice budget reached.".equals(checkpoint.error())) break;
+                lab.store.changePause(id, false);
+                lab.worker = new RepositorySync(lab.store, lab.github);
+                resumes++;
+            }
+            long duration = elapsed(started);
+            var run = lab.store.latest(id).orElseThrow();
+            var counts = lab.store.status(id, false).orElseThrow();
+            var evidence = new java.util.LinkedHashMap<String, Object>();
+            evidence.put("repository", candidate.name());
+            evidence.put("status", run.status());
+            evidence.put("phase", run.phase());
+            evidence.put("commits", counts.uniqueCommits());
+            evidence.put("pulls", counts.uniquePullRequests());
+            evidence.put("windowStart", run.commitsWindowStartUtc());
+            evidence.put("windowEnd", run.windowEndUtc());
+            evidence.put("commitCoverageCompleted", run.commitsCompletedAtUtc());
+            evidence.put("pullCoverageCompleted", run.pullsCompletedAtUtc());
+            evidence.put("requests", lab.requests.get());
+            evidence.put("pages", run.pagesCommitted());
+            evidence.put("elapsedMs", duration);
+            evidence.put("retries", run.retries());
+            evidence.put("failures", run.failures());
+            evidence.put("checkpointResumes", resumes);
+            evidence.put("duplicateKeys", lab.duplicateKeys());
+            evidence.put("commitChecksum", lab.checksum(id, true));
+            evidence.put("pullChecksum", lab.checksum(id, false));
+            lab.report("phase5b", evidence);
+            assertEquals(counts.uniqueCommits(), run.commitsInserted());
+            assertEquals(counts.uniquePullRequests(), run.pullsInserted());
+            assertEquals(0, lab.duplicateKeys());
+            assertEquals("SUCCEEDED", run.status(), "bounded historical coverage did not complete");
+            assertTrue(run.commitsCompletedAtUtc() != null && run.pullsCompletedAtUtc() != null);
+            assertTrue(counts.uniqueCommits() > 0 && counts.uniquePullRequests() > 0 && resumes > 0);
+        }
+    }
+
     private record Storage(long databaseBytes, long activityTableBytes, long activityIndexBytes) {}
     private record Coverage(OffsetDateTime firstCommit, OffsetDateTime lastCommit,
                             OffsetDateTime firstPull, OffsetDateTime lastPull) {}
