@@ -106,17 +106,9 @@ try {
       checking = {width, colorScheme, name};
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,name+' overflow');
       if (!await page.evaluate(()=>!!window.axe)) await page.addScriptTag({path:axePath});
-      const tags=['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa'];
-      const filters = engine==='firefox' && name==='sign-in'
-        ? await page.evaluate(tags=>window.axe.getRules(tags).map(rule=>({type:'rule',values:[rule.ruleId]})),tags)
-        : [{type:'tag',values:tags}];
-      const violations=[];
-      for (const runOnly of filters) {
-        checking.rule=runOnly.type==='rule' ? runOnly.values[0] : undefined;
-        const result=await page.evaluate(async runOnly=>(await window.axe.run(document,{runOnly})).violations
-          .map(v=>({rule:v.id,targets:v.nodes.map(n=>[n.target,n.failureSummary])})),runOnly);
-        violations.push(...result);
-      }
+      const violations=await page.evaluate(async()=>(await window.axe.run(document,{
+        runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
+      })).violations.map(v=>({rule:v.id,targets:v.nodes.map(n=>[n.target,n.failureSummary])})));
       if (violations.length) {findings.push({width,name,violations}); console.log(JSON.stringify(findings.at(-1)));}
       screens.push({width,colorScheme,name});
     }

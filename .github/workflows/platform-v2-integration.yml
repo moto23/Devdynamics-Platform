@@ -181,6 +181,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           npm run build:static
+          # Firefox 159 crashes inside the sign-in accessibility scan. Use a separate
+          # Playwright-matched Firefox for this disposable job only.
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.56.1
           npx --no-install playwright install --with-deps firefox
           xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 node verify-release.mjs firefox
       - uses: actions/upload-artifact@v4
