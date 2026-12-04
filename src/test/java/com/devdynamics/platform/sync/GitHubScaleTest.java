@@ -166,7 +166,10 @@ class GitHubScaleTest {
                 "prometheus", new Candidate("prometheus/prometheus", 210),
                 "grafana", new Candidate("grafana/grafana", 29));
         var candidate = java.util.Objects.requireNonNull(candidates.get(System.getenv("DEVDYNAMICS_SCALE_REPOSITORY")));
-        try (var lab = new Lab(54, "")) {
+        String token = System.getenv().getOrDefault("DEVDYNAMICS_SCALE_READ_TOKEN", "");
+        assertTrue(!token.isBlank(), "Phase 5B requires the disposable read-only Actions token");
+        int ceiling = 85;
+        try (var lab = new Lab(ceiling, "", token)) {
             long id = lab.repository(candidate.name());
             lab.store.publication(id, true);
             lab.store.policy(id, new SyncStore.Policy(null, candidate.days(), 9, 7, 700, 90));
@@ -174,7 +177,7 @@ class GitHubScaleTest {
             assertEquals(0, lab.store.enqueue(id, true));
             Instant started = Instant.now();
             int resumes = 0;
-            for (int tick = 0; tick < 90 && lab.requests.get() < 54 && elapsed(started) < 150_000; tick++) {
+            for (int tick = 0; tick < 125 && lab.requests.get() < ceiling && elapsed(started) < 150_000; tick++) {
                 if (Boolean.TRUE.equals(lab.tx.execute(status -> lab.worker.processNext()))) continue;
                 var checkpoint = lab.store.latest(id).orElseThrow();
                 if (!"PAUSED".equals(checkpoint.status()) || !"Slice budget reached.".equals(checkpoint.error())) break;
@@ -232,6 +235,10 @@ class GitHubScaleTest {
         private RepositorySync worker;
 
         Lab(int ceiling, String token) {
+            this(ceiling, token, "");
+        }
+
+        Lab(int ceiling, String token, String transportToken) {
             var source = new DriverManagerDataSource(System.getenv("DEVDYNAMICS_TEST_JDBC_URL") + "?currentSchema=" + schema,
                     System.getenv("DEVDYNAMICS_TEST_DB_USER"), System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
             Flyway.configure().dataSource(source).schemas(schema).load().migrate();
@@ -240,6 +247,13 @@ class GitHubScaleTest {
             store = new SyncStore(jdbc, new SearchRevision(jdbc), mock(SyncMetrics.class));
             github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
                 assertTrue(requests.incrementAndGet() <= ceiling, "GitHub request ceiling");
+                if (!transportToken.isBlank()) {
+                    // CI-only transport credentials leave the production public-only path and its visibility checks intact.
+                    var uri = request.getURI();
+                    assertTrue("https".equals(uri.getScheme()) && "api.github.com".equals(uri.getRawAuthority())
+                            && request.getMethod() == org.springframework.http.HttpMethod.GET);
+                    request.getHeaders().setBearerAuth(transportToken);
+                }
                 return execution.execute(request, body);
             }), token, new GitHubQuota(jdbc));
             worker = new RepositorySync(store, github);

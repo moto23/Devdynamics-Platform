@@ -222,6 +222,7 @@ jobs:
     if: github.ref == 'refs/heads/feature/platform-v2' && contains(github.event.head_commit.message, '[github expansion]')
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         repository: [spring-boot, spring-framework, angular, micrometer, prometheus, grafana]
     runs-on: ubuntu-24.04
@@ -248,7 +249,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Backfill a verified public repository anonymously
+      - name: Backfill a verified public repository with the read-only Actions token
         run: |
           sh ./mvnw -v || sh ./mvnw -v
           sh ./mvnw -B -ntp -Dtest=GitHubScaleTest#expandOnePublicRepository test
@@ -258,6 +259,7 @@ jobs:
           DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
           DEVDYNAMICS_SCALE_MODE: phase5b
           DEVDYNAMICS_SCALE_REPOSITORY: ${{ matrix.repository }}
+          DEVDYNAMICS_SCALE_READ_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
