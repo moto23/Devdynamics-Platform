@@ -132,7 +132,8 @@ class OperatorPostgresTest {
     void combinedBrowserUsesTheSpringSessionAndDisposableDatabase(@LocalServerPort int port,
                                                                    @Autowired JdbcClient jdbc) throws Exception {
         when(verifier.verify("fixture/release")).thenReturn(new GitHubRepositoryVerifier.VerifiedRepository("31", "trunk", false));
-        var browser = new ProcessBuilder("node", "frontend/verify-spring-operator.mjs", Integer.toString(port))
+        var browser = new ProcessBuilder("node", System.getenv("REHEARSAL_TLS") == null
+                ? "frontend/verify-spring-operator.mjs" : "frontend/verify-prerelease.mjs", Integer.toString(port))
                 .inheritIO().start();
         try {
             assertTrue(browser.waitFor(2, TimeUnit.MINUTES), "Operator browser timed out");
