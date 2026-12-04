@@ -22,6 +22,13 @@ export interface Cohort {
 }
 export interface Operations { eligibleRepositories: number; lastSuccess: string | null }
 export interface Hit { type: 'commit' | 'pull-request'; reference: string; occurredAt: string; fullName: string; url: string }
+export interface CommitEntry { fullName: string; sha: string; contributor: string | null; committedAt: string }
+export interface PullEntry {
+  fullName: string; number: number; contributor: string | null; createdAt: string; mergedAt: string | null;
+  state: 'open' | 'closed' | 'merged';
+}
+export interface History<T> { items: T[]; hasNext: boolean }
+export interface Ranking { contributor: string; bot: boolean; commits: number; pullRequests: number }
 
 export const DAY = 86_400_000;
 export const utc = (time: number) => new Date(time).toISOString().slice(0,10);
@@ -61,6 +68,23 @@ const count = (v:unknown) => typeof v === 'number' && Number.isSafeInteger(v) &&
 const hours = (v:unknown) => v===null || (typeof v==='number' && Number.isFinite(v) && v>=0);
 const instant = (v:unknown):v is string => typeof v==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v) && Number.isFinite(Date.parse(v));
 const nullableInstant = (v:unknown) => v===null || instant(v);
+const attributed = (v: unknown) => v === null || login(v);
+export function commitEntry(v: unknown): v is CommitEntry {
+  return object(v) && repositoryName(v['fullName']) && typeof v['sha'] === 'string' &&
+    /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(v['sha']) && attributed(v['contributor']) && instant(v['committedAt']);
+}
+export function pullEntry(v: unknown): v is PullEntry {
+  return object(v) && repositoryName(v['fullName']) && count(v['number']) && v['number'] !== 0 &&
+    attributed(v['contributor']) && instant(v['createdAt']) && nullableInstant(v['mergedAt']) &&
+    (v['state'] === 'merged' ? v['mergedAt'] !== null : (v['state'] === 'open' || v['state'] === 'closed') && v['mergedAt'] === null);
+}
+export function ranking(v: unknown): v is Ranking {
+  return object(v) && login(v['contributor']) && typeof v['bot'] === 'boolean' && count(v['commits']) && count(v['pullRequests']);
+}
+export function history<T>(v: unknown, valid: (row: unknown) => row is T, id: (row: T) => string): v is History<T> {
+  return object(v) && typeof v['hasNext'] === 'boolean' && list(v['items'], 25, valid, id) &&
+    (!v['hasNext'] || v['items'].length === 25);
+}
 export function list<T>(v:unknown, max:number, valid:(row:unknown)=>row is T, id:(row:T)=>string): v is T[] {
   return Array.isArray(v) && v.length<=max && v.every(valid) && new Set(v.map(id)).size===v.length;
 }

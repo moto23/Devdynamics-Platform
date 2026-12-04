@@ -29,7 +29,8 @@ class SecurityConfig {
     private static final String[] PUBLIC_DATA = {"/api/public/repositories", "/api/public/search",
             "/api/public/snapshot", "/api/public/analytics/summary", "/api/public/analytics/commit-trends",
             "/api/public/analytics/pr-cycle-time", "/api/public/analytics/atlas", "/api/public/analytics/constellation",
-            "/api/public/analytics/pr-intelligence", "/api/public/analytics/coverage", "/api/public/operations"};
+            "/api/public/analytics/pr-intelligence", "/api/public/analytics/coverage", "/api/public/operations",
+            "/api/public/analytics/commit-history", "/api/public/analytics/pr-history", "/api/public/analytics/contributor-rankings"};
     private static final String[] PUBLIC_UI = { WorkspacePage.ROOT, WorkspacePage.DASHBOARD, "/media/flow-study.svg", WorkspacePage.REPOSITORIES, WorkspacePage.REPOSITORY,
             WorkspacePage.COMMITS, WorkspacePage.PULLS, WorkspacePage.CONTRIBUTORS, WorkspacePage.SEARCH,
             WorkspacePage.SYSTEM, "/index.html", "/workspace.json", "/*.js", "/*.css", "/media/*.woff2", "/favicon.ico",
@@ -63,8 +64,6 @@ class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/demo/analytics/*", "/api/demo/search",
-                                "/api/demo/repositories", "/api/demo/system").permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_DATA).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_UI).permitAll()
                         .requestMatchers(HttpMethod.HEAD, PUBLIC_UI).permitAll()
@@ -73,7 +72,7 @@ class SecurityConfig {
                                     || matches(expectedMetricsKey, context.getRequest().getHeader("X-Metrics-Key"))))
                         .requestMatchers("/api/v1/repositories", "/api/v1/repositories/**", "/api/v1/analytics/**",
                                 "/api/v1/operations", "/api/v1/operations/publication",
-                                "/api/v1/demo", "/api/v1/search", "/api/v1/search/**").access((auth, context) ->
+                                "/api/v1/search", "/api/v1/search/**").access((auth, context) ->
                                 new AuthorizationDecision(matches(expectedKey, context.getRequest().getHeader("X-Admin-Key"))))
                         .anyRequest().denyAll())
                 .build();

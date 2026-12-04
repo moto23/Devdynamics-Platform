@@ -30,4 +30,10 @@ dt {color:var(--color-muted)}dd {margin:0;font-variant-numeric:tabular-nums}
 .strip i {flex-basis:0;background:var(--color-amber)}.strip i:nth-child(2){background:var(--color-accent)}.strip i:nth-child(3){background:var(--color-blue)}
 .age {max-width:370px}.age i {background:var(--color-amber)}.bins span {border-left:2px solid var(--color-blue);padding-left:.6rem}
 .bins strong {display:block}.matches li {margin:.5rem 0}
+.activity-table {overflow:auto;border:1px solid var(--color-rule)}
+.activity-table table {width:100%;border-collapse:collapse;text-align:start}
+.activity-table th,.activity-table td {padding:.7rem .8rem;text-align:start;border-bottom:1px solid var(--color-rule)}
+.activity-table th {background:var(--color-paper-2);white-space:nowrap}
+.activity-table td time {white-space:nowrap;font-variant-numeric:tabular-nums}
+.history-pages {display:flex;align-items:center;justify-content:flex-end;gap:.8rem;margin-top:.8rem}
 @media(max-width:600px){.filters label:not(.check){width:100%}.page-head{display:block}dl{grid-template-columns:1fr;gap:.15rem}dd{margin-bottom:.5rem}.source{align-items:start}.calendar{grid-template-rows:repeat(7,24px);grid-auto-columns:24px}.calendar button{width:24px;height:24px}}

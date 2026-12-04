@@ -1,12 +1,18 @@
 # DevDynamics Platform
 
-**[Open the live demo](https://devdynamics-platform.onrender.com/)** · **[Open the public GitHub dashboard](https://devdynamics-v2-static-preview.vercel.app/dashboard)** · [API documentation](#repository-api) · [Interview notes](docs/interview-notes.md)
+**[Open DevDynamics](https://devdynamics-platform.onrender.com/)** · **[Open the public GitHub dashboard](https://devdynamics-v2-static-preview.vercel.app/dashboard)** · [API documentation](#repository-api) · [Interview notes](docs/interview-notes.md)
 
-DevDynamics turns GitHub activity into repository, commit, pull request, and contributor analytics. The public demo is read-only and uses labeled sample data.
+DevDynamics turns verified public GitHub activity into read-only repository, commit, pull request, and contributor analytics. The dashboard distinguishes historical coverage, the last successful sync, live API availability and current publication eligibility.
 
-[![DevDynamics engineering overview with demo repository metrics, activity timeline and contribution heatmap](docs/stage4/overview-1440.png)](docs/stage4/overview-1440.png)
+## Unified public analytics candidate
 
-[Search results screenshot](docs/stage4/search-1440.png) · [Tablet screenshot](docs/stage4/overview-768.png) · [Mobile screenshot](docs/stage4/overview-390.png)
+The feature branch uses the same read-only analytics screens on both hosts. Render uses its same-origin public API and serves the protected operator route. Vercel uses the configured Render API and the existing independent snapshot pointer. The overview covers commits, PR openings and merges in UTC. Repository coverage, the activity atlas, contributor rankings and relationships, PR intelligence, and exact reference search retain shareable URLs. Commit and PR history return public identifiers, timestamps and attributed GitHub logins. Commit messages, PR titles and author names stay out of public responses. Fixture routes are blocked on the application server.
+
+[Public dashboard when no repository is eligible](docs/public-dashboard-unavailable.png) · Local candidate capture, with no activity rendered.
+
+After release approval, validate an encrypted Neon backup, pin a manual deploy on the existing Render service, smoke-test public and operator routes, then promote the matching prebuilt frontend to the existing Vercel alias. Keep both current deployment IDs for rollback. The correction adds no schema migration. Production ingestion starts with the verified Micrometer baseline and expands one repository at a time across Spring Boot, Spring Framework, Angular, Micrometer, Prometheus and Grafana, with a nine-request slice, quota checks and checkpoint resumes. Stop on rate limits or approaching provider quotas. The 23,007-record isolated run remains separate from production. [Expansion evidence](docs/phase5b-expansion.md)
+
+Keep snapshot refresh manual until an authorized bounded job can reliably reverify every included repository, publish before the earliest 30-minute deadline and stay within the free account's measured quotas. Six repositories checked every 20 minutes use 18 GitHub metadata requests per hour before ingestion. One Blob write every 25 minutes uses 1,728 advanced operations in 30 days before retries and other usage. A 20-minute schedule exceeds Hobby's 2,000 included writes, and best-effort scheduling can miss an expiry. Render's existing hostname can cold-start. Vercel's static shell stays available and suppresses expired or withdrawn data. [Render Free](https://render.com/docs/free) · [Vercel Blob limits](https://vercel.com/docs/vercel-blob/usage-and-pricing) · [GitHub Actions schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 ## Production release
 
@@ -26,7 +32,7 @@ Isolated release acceptance exercised the combined browser against Spring Securi
 
 On the independent static build, open the activity atlas at `/commits`, contributor constellation at `/contributors`, PR intelligence at `/pulls`, coverage at `/repositories`, public operations at `/system`, or reference lookup at `/search`. Public identifiers link to GitHub. Filters, selected days and graph nodes are shareable in the URL. Search takes a repository and a SHA prefix or exact PR number. Numeric input can match either.
 
-The public viewer reads the configured API origin with credential-free GETs. Eligible snapshots supply daily activity and full-export merge statistics during a live outage. Relationship edges, filtered contributor activity, open PR age, verification deadlines and reference lookup require a live response. The combined Spring build retains its existing demo and same-origin operator routes.
+The public viewer uses credential-free GETs. Eligible snapshots supply daily activity and full-export merge statistics during a live outage. Relationship edges, filtered contributor activity, history, open PR age, verification deadlines and reference lookup require a live response. Operator routes remain on Spring Boot.
 
 From `frontend`, run `npm run build:static`, `node --test snapshot-contract.test.mjs intelligence-contract.test.mjs`, `node verify-static.mjs` and `node verify-intelligence.mjs`. The browser tests use Chrome, loopback servers and synthetic test fixtures. [Source behavior and verification](V2_PLAN.md#phase-4b-public-analytics)
 
@@ -39,7 +45,7 @@ Inspect the original hero, themes and responsive screenshots in the [design note
 ## Features
 
 - Filter commit trends, PR merge times, and contributor activity by repository and time range.
-- Search commit messages and PR titles with filters and pagination. Results identify the serving engine.
+- Look up public commit SHA prefixes and exact PR numbers. Authorized machine clients can use protected full-text search.
 - Register repositories and queue resumable GitHub syncs through the authenticated operator workspace.
 - Inspect public service health and protected HTTP, JVM, and ingestion metrics.
 
@@ -54,7 +60,7 @@ flowchart LR
     Metrics["Optional Prometheus + Grafana"] -.->|Protected scrape| App
 ```
 
-The frontend uses Angular 21 and TypeScript. The backend uses Java 21, Spring Boot 3.5, Spring Data JPA, JDBC, and Flyway. Docker packages both layers into one service. PostgreSQL is authoritative and serves search in the hosted demo. Micrometer produces Prometheus metrics, with an optional Grafana dashboard.
+The frontend uses Angular 21 and TypeScript. The backend uses Java 21, Spring Boot 3.5, Spring Data JPA, JDBC, and Flyway. Docker packages both layers into one service. PostgreSQL is authoritative for publication eligibility and public search. Micrometer produces Prometheus metrics, with an optional Grafana dashboard.
 
 ## Verified results
 
@@ -91,9 +97,9 @@ With Node.js 24 and Java 21 available, start both services from the project root
 
 Open the printed frontend URL, normally `http://127.0.0.1:4200`. The launcher builds Angular, runs the backend smoke suite, and passes the actual backend port to the loopback gateway. Stop an earlier `dev-local.ps1` session before starting the combined launcher. The same saved DPAPI credentials are reused.
 
-The default demo workspace reads synthetic fixture data. Switch to GitHub workspace on the local launcher to view real repository activity, add or edit tracking settings, and queue a sync. The gateway passes the admin credential only from server to server, accepts operator requests from the frontend origin, and exposes neither protected metrics nor reindexing to the browser.
+The local development gateway keeps the machine credential server-side. Use the same-origin operator workspace to edit repository settings and queue synchronization.
 
-The Docker build packages Angular inside the Spring Boot JAR and serves it on the same origin. The public UI exposes only the demo workspace. The loopback operator gateway runs exclusively during local development. [Frontend design system](frontend/DESIGN.md)
+The Docker build packages Angular inside the Spring Boot JAR and serves it on the same origin. The loopback operator gateway runs exclusively during local development. [Frontend design system](frontend/DESIGN.md)
 
 Run `npm ci` and `npm run build` from `frontend/` for a standalone frontend build. From the root, `.\scripts\dev-local.ps1 -Frontend -VerifyOnly` starts both services, runs the backend and Chrome smoke suites, and stops the session. It uses installed Chrome, or the executable at `CHROME_PATH`.
 
@@ -132,7 +138,6 @@ Send `X-Admin-Key` with every `/api/v1/` request. The Actuator health endpoint i
 | `DELETE /api/v1/repositories/{id}` | Delete the repository and its associated ingestion records. |
 | `POST /api/v1/repositories/{id}/sync` | Queue a sync for an active GitHub repository. Returns HTTP 202 with the queued or existing unfinished run. |
 | `GET /api/v1/repositories/{id}/sync` | Read the latest run, including status, phase, retry time, and counts. |
-| `POST /api/v1/demo` | Initialize the labeled synthetic fixture. Safe to repeat. |
 
 Sync imports default-branch commits and pull requests updated within the initial 30-day window. Later runs use separate completed watermarks and a ten-minute overlap. Commit pages are anchored to a head SHA. PR pages are scanned in creation order and filtered by update time so edits to old PRs can be picked up without reshuffling pages. Page data and checkpoints commit together. Rate-limit pauses resume automatically. A repository opts into scheduled sync when `syncIntervalMinutes` is set.
 
@@ -171,7 +176,7 @@ The feature-branch integration workflow uses disposable PostgreSQL 17 on a stand
 
 `GET /api/public/snapshot` returns a versioned GitHub aggregate export from a read-only PostgreSQL repeatable-read transaction. Each included repository has a successful run in its current approval epoch and current anonymous visibility verification. The export covers up to 12 repositories and 366 UTC dates, with a 512 KiB payload ceiling. It includes counts, anonymous contributor aggregates, event days, cycle-time statistics, observed ranges and sync times. Raw messages, identities, emails and fixture data are excluded. Observed ranges describe stored activity and do not guarantee complete source history.
 
-Build from `frontend/` with `npm run build:static`. Set `DEVDYNAMICS_PUBLIC_API_ORIGIN` and optionally `DEVDYNAMICS_OPERATOR_ORIGIN` to exact HTTPS origins. On Spring Boot, set `DEVDYNAMICS_PUBLIC_ORIGINS` to the comma-separated exact origins allowed to read the public APIs. The browser sends no credentials to the public APIs. The default combined build still uses the demo and keeps operator traffic same-origin. Static hosting serves `dist/static/browser` with client-route fallback and `Cache-Control: no-store` on `/delivery/*`. See the independent [Vercel configuration](frontend/vercel.json) and [Render Static Site template](frontend/render-static.yaml).
+Build from `frontend/` with `npm run build:static`. Set `DEVDYNAMICS_PUBLIC_API_ORIGIN` and optionally `DEVDYNAMICS_OPERATOR_ORIGIN` to exact HTTPS origins. On Spring Boot, set `DEVDYNAMICS_PUBLIC_ORIGINS` to the comma-separated exact origins allowed to read the public APIs. The browser sends no credentials to the public APIs. The combined build reads the same public API on its own origin and keeps operator traffic same-origin. Static hosting serves `dist/static/browser` with client-route fallback and `Cache-Control: no-store` on `/delivery/*`. See the independent [Vercel configuration](frontend/vercel.json) and [Render Static Site template](frontend/render-static.yaml).
 
 Stage an approved export alongside that build with `node prepare-delivery.mjs --snapshot <file>`. It validates the schema, byte size and expiry, stages the versioned payload, then atomically replaces the SHA-256-bound manifest. An empty or expired export cannot be staged as published. `node prepare-delivery.mjs --withdraw` replaces the pointer with a withdrawal and removes staged versions. The publishing destination must publish the directory as one release and purge its old CDN artifacts where supported. Keep exports out of Git and do not extend their deadlines during packaging. Downloaded copies cannot be recalled.
 
@@ -200,7 +205,7 @@ Elasticsearch is off by default. Set `DEVDYNAMICS_SEARCH_ENABLED=true` and `SPRI
 After ingestion or repository changes, the app rebuilds the derived index in batches at the next scheduled refresh, normally within one minute. It publishes the new index through an alias only after a complete build. Requests fall back to PostgreSQL while the index is absent, stale, or unreachable. `POST /api/v1/search/reindex` forces a rebuild and uses the same admin authentication as search.
 
 ```powershell
-.\scripts\smoke-local.ps1 -SeedDemo -Reindex -ExpectedEngine elasticsearch
+.\scripts\smoke-local.ps1 -Reindex -ExpectedEngine elasticsearch
 ```
 
 ## Metrics
@@ -232,7 +237,7 @@ The live deployment uses one Free instance, the Starter build pipeline on a Hobb
 | `DEVDYNAMICS_METRICS_KEY` | Optional. Separate credential for metric scrapers. |
 | `DEVDYNAMICS_SEARCH_ENABLED` | Defaults to `false` in the Blueprint. For Elasticsearch, set `SPRING_ELASTICSEARCH_URIS` and any required `SPRING_ELASTICSEARCH_USERNAME`, `SPRING_ELASTICSEARCH_PASSWORD`, and `DEVDYNAMICS_SEARCH_INDEX`. |
 
-Use the independent Platform repository and a Hobby workspace without a payment method. To keep credentials out of Docker build arguments, attach four Render Secret Files named `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and `DEVDYNAMICS_ADMIN_KEY`. Each file contains only its corresponding value. The deployment sets `SPRING_CONFIG_IMPORT=configtree:/etc/secrets/` so Spring reads them at runtime. Keep optional credentials in server-side secret files if enabled. After health reports `UP`, initialize the fixture through authenticated `POST /api/v1/demo`. The live demo is already seeded. Free instances sleep after 15 minutes of inactivity. The first request after idle may take more than a minute. [Render Docker secrets](https://render.com/docs/docker-secrets) · [Render Free limits](https://render.com/docs/free)
+Use the independent Platform repository and a Hobby workspace without a payment method. To keep credentials out of Docker build arguments, attach four Render Secret Files named `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, and `DEVDYNAMICS_ADMIN_KEY`. Each file contains only its corresponding value. The deployment sets `SPRING_CONFIG_IMPORT=configtree:/etc/secrets/` so Spring reads them at runtime. Keep optional credentials in server-side secret files if enabled. After health reports `UP`, verify the public API and sign in to the same-origin operator workspace before starting ingestion. Free instances sleep after 15 minutes of inactivity. The first request after idle may take more than a minute. [Render Docker secrets](https://render.com/docs/docker-secrets) · [Render Free limits](https://render.com/docs/free)
 
 ## Optional Docker Compose services
 

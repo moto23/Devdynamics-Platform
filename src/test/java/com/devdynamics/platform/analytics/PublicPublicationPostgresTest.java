@@ -40,11 +40,12 @@ class PublicPublicationPostgresTest {
                         VALUES (:id, 'fixture', 'SUCCEEDED', 'DONE', now(), 2)
                         """).param("id", id).update();
             }
-            commit(jdbc, allowed, "abc111", 2);
-            commit(jdbc, allowed, "abc222", 1);
-            commit(jdbc, privateRepo, "abc333", 2);
-            commit(jdbc, stale, "abc444", 2);
-            commit(jdbc, demo, "abc555", 2);
+            String visibleSha = "abc111" + "0".repeat(34);
+            commit(jdbc, allowed, visibleSha, 2);
+            commit(jdbc, allowed, "abc222" + "0".repeat(34), 1);
+            commit(jdbc, privateRepo, "abc333" + "0".repeat(34), 2);
+            commit(jdbc, stale, "abc444" + "0".repeat(34), 2);
+            commit(jdbc, demo, "abc555" + "0".repeat(34), 2);
             jdbc.sql("""
                     INSERT INTO pull_requests (repository_id, external_id, number, title, state,
                         created_at, updated_at, merged_at, publication_epoch)
@@ -58,7 +59,7 @@ class PublicPublicationPostgresTest {
             assertEquals(1, controller.pulls(null, null, end).getFirst().mergedCount());
             assertEquals("owner/visible", controller.repositories(0, 25).getFirst().fullName());
             assertEquals(1, controller.repositories(0, 25).size());
-            assertEquals("abc111", controller.search("abc", "owner/visible", 0, 25).getFirst().reference());
+            assertEquals(visibleSha, controller.search("abc", "owner/visible", 0, 25).getFirst().reference());
             assertEquals("https://github.com/owner/visible/pull/7",
                     controller.search("7", "owner/visible", 0, 25).getFirst().url());
             assertTrue(controller.search("abc", "owner/private", 0, 25).isEmpty());
@@ -94,6 +95,17 @@ class PublicPublicationPostgresTest {
             assertEquals(1, intelligence.pulls(filter, 100).getFirst().merged());
             assertEquals(1, intelligence.atlas(filter).days().stream().mapToLong(EngineeringIntelligence.Day::commits).sum());
             assertEquals(1, intelligence.coverage(null, 100).size());
+            var history = intelligence.commits(filter, 0);
+            assertEquals(1, history.items().size());
+            assertEquals(visibleSha, history.items().getFirst().sha());
+            assertEquals("fixture-dev", history.items().getFirst().contributor());
+            assertTrue(intelligence.commits(filter, 1).items().isEmpty());
+            var pr = intelligence.pullHistory(filter, 0).items().getFirst();
+            assertEquals(7, pr.number());
+            assertEquals("merged", pr.state());
+            assertTrue(!json.writeValueAsString(history).contains("Fixture message"));
+            assertTrue(!json.writeValueAsString(pr).contains("Fixture title"));
+            assertEquals(1, intelligence.contributorRankings(filter, 25).getFirst().commits());
 
             jdbc.sql("UPDATE tracked_repositories SET publication_approved = false WHERE id = :id")
                     .param("id", allowed).update();
@@ -103,6 +115,9 @@ class PublicPublicationPostgresTest {
             assertTrue(intelligence.constellation(filter, 100).isEmpty());
             assertTrue(intelligence.pulls(filter, 100).isEmpty());
             assertTrue(intelligence.coverage("owner/visible", 100).isEmpty());
+            assertTrue(intelligence.commits(filter, 0).items().isEmpty());
+            assertTrue(intelligence.pullHistory(filter, 0).items().isEmpty());
+            assertTrue(intelligence.contributorRankings(filter, 25).isEmpty());
             assertEquals(0, controller.summary(null, null, end).totalCommits());
             assertTrue(controller.search("7", "owner/visible", 0, 25).isEmpty());
             assertTrue(controller.repositories(0, 25).isEmpty());

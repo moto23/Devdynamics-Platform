@@ -1,5 +1,6 @@
 import { Injectable, OnDestroy, computed, signal } from '@angular/core';
 import { MAX_SNAPSHOT_BYTES, matchesManifest, Snapshot, validManifest, validSnapshot } from './snapshot-contract';
+import { staticDelivery } from './delivery-mode';
 
 interface Config { publicApiOrigin: string; operatorOrigin: string; publicationUrl?: string }
 type Source = 'snapshot' | 'live';
@@ -53,7 +54,10 @@ export class SnapshotDelivery implements OnDestroy {
 
   private readonly onVisibility = () => {
     this.expire();
-    if (!document.hidden && this.config()) void this.readManifest();
+    if (!document.hidden && this.config()) {
+      if (staticDelivery) void this.readManifest();
+      else if (!this.current()) void this.refresh();
+    }
   };
 
   async refresh() {
@@ -85,6 +89,14 @@ export class SnapshotDelivery implements OnDestroy {
   }
 
   private async initialise() {
+    if (!staticDelivery) {
+      const origin = location.origin;
+      this.config.set({ publicApiOrigin: origin, operatorOrigin: origin });
+      this.gate.set('missing');
+      await this.refresh();
+      if (!this.current()) this.unavailable.set(true);
+      return;
+    }
     await this.read('/delivery/config.json', 2048, 2000, this.lifetime.signal).then(({text}) => {
       const value = JSON.parse(text) as Partial<Config>;
       const approved = (origin: unknown) => typeof origin === 'string' &&
@@ -168,10 +180,10 @@ export class SnapshotDelivery implements OnDestroy {
   }
 
   private withdraw(note = 'The publication could not be verified.') {
-    if (['withdrawn','invalid','expired'].includes(this.gate())) this.liveRequest?.abort();
+    if (['withdrawn','invalid'].includes(this.gate())) this.liveRequest?.abort();
     this.publicationNote.set(note);
     this.latestManifest = '';
-    if (this.current()?.source === 'snapshot' || ['invalid','withdrawn','expired'].includes(this.gate())) this.current.set(null);
+    if (this.current()?.source === 'snapshot' || ['invalid','withdrawn'].includes(this.gate())) this.current.set(null);
     if (!this.current()) this.unavailable.set(true);
   }
 

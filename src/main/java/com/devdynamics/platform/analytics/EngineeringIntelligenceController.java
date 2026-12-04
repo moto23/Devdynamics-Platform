@@ -54,6 +54,24 @@ class EngineeringIntelligenceController {
         return intelligence.coverage(repository, limit);
     }
 
+    @GetMapping("/commit-history")
+    EngineeringIntelligence.History<EngineeringIntelligence.CommitEntry> commits(@Valid @ModelAttribute ActivityFilter query,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(10000) int offset) {
+        return intelligence.commits(range(query).filters(), offset);
+    }
+
+    @GetMapping("/pr-history")
+    EngineeringIntelligence.History<EngineeringIntelligence.PullEntry> pullHistory(@Valid @ModelAttribute ActivityFilter query,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(10000) int offset) {
+        return intelligence.pullHistory(range(query).filters(), offset);
+    }
+
+    @GetMapping("/contributor-rankings")
+    List<EngineeringIntelligence.Ranking> contributorRankings(@Valid @ModelAttribute ActivityFilter query,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int limit) {
+        return intelligence.rankings(range(query).filters(), limit);
+    }
+
     private static Range range(ActivityFilter query) {
         LocalDate through = query.through() == null ? LocalDate.now(ZoneOffset.UTC) : query.through();
         LocalDate from = query.from() == null ? through.minusDays(29) : query.from();

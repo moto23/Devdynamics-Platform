@@ -56,7 +56,9 @@
               }
             </div></div>
             <p>{{days()[0].day}} — {{days().at(-1)?.day}} UTC</p>
-            @if(day();as d){<div class="day-reading"><h3>{{d.day}} UTC</h3><p>{{d.commits}} commits · {{d.pullRequestsOpened}} PRs opened · {{d.pullRequestsMerged}} PRs merged</p></div>}
+            @if(day();as d){<div class="day-reading"><h3>{{d.day}} UTC</h3><p>{{d.commits}} commits · {{d.pullRequestsOpened}} PRs opened · {{d.pullRequestsMerged}} PRs merged</p>
+              <button type="button" class="quiet" (click)="update({from:d.day,through:d.day,page:null})">Show this day's commits</button>
+              <a routerLink="/pulls" [queryParams]="{from:d.day,through:d.day,repository:f().repository || null,contributor:f().contributor || null,excludeBots:f().excludeBots || null}">PRs opened this day</a></div>}
             @else {<p>Select a day within the displayed dates.</p>}
             @if(!active()){<p>No recorded events in this covered selection.</p>}
           </section>
@@ -103,6 +105,61 @@
       @case('system'){
         @if(reading()?.operations;as op){<h2>Synchronization</h2><dl><dt>Eligible repositories</dt><dd>{{op.eligibleRepositories}}</dd><dt>Last successful sync</dt><dd>{{op.lastSuccess ?? 'No successful sync recorded'}}</dd></dl>}
       }
+    }
+
+    @if(screen()==='commits' || screen()==='pulls' || screen()==='contributors'){
+      <section aria-labelledby="public-detail-title">
+        <h2 id="public-detail-title">{{screen()==='commits' ? 'Commit history' : screen()==='pulls' ? 'Pull request history' : 'Contributor rankings'}}</h2>
+        @if(detailStatus()==='loading'){<p role="status">Loading live activity…</p>}
+        @else if(detailStatus()==='unavailable'){<p role="status">This live listing is temporarily unavailable. Use Refresh live API to retry.</p>}
+        @else if(!details()){<p>This view requires an eligible live API response.</p>}
+        @if(details()?.commits;as commits){
+          <div class="activity-table" tabindex="0" role="region" aria-label="Commit history table">
+            <table><thead><tr><th scope="col">Commit SHA</th><th scope="col">Repository</th><th scope="col">Contributor</th><th scope="col">Committed (UTC)</th></tr></thead>
+              <tbody>@for(row of commits.items;track row.fullName+'/'+row.sha){<tr>
+                <td><a [href]="'https://github.com/'+row.fullName+'/commit/'+row.sha" [title]="row.sha"><code>{{row.sha.slice(0,12)}}</code></a></td>
+                <td><a [routerLink]="['/repositories',row.fullName.replace('/','~')]">{{row.fullName}}</a></td>
+                <td>@if(row.contributor && loginLink(row.contributor);as link){<a [href]="link">{{row.contributor}}</a>}@else{ {{row.contributor ?? 'Unattributed'}} }</td>
+                <td><time [attr.datetime]="row.committedAt">{{row.committedAt | date:'yyyy-MM-dd HH:mm':'UTC'}}</time></td>
+              </tr>}@empty{<tr><td colspan="4">No public commits on this page.</td></tr>}</tbody>
+            </table>
+          </div>
+        }
+        @if(details()?.pulls;as pulls){
+          <div class="activity-table" tabindex="0" role="region" aria-label="Pull request history table">
+            <table><thead><tr><th scope="col">PR</th><th scope="col">Repository</th><th scope="col">State</th><th scope="col">Contributor</th>
+              <th scope="col">Created (UTC)</th><th scope="col">Merged (UTC)</th></tr></thead>
+              <tbody>@for(row of pulls.items;track row.fullName+'/'+row.number){<tr>
+                <td><a [href]="'https://github.com/'+row.fullName+'/pull/'+row.number">#{{row.number}}</a></td>
+                <td><a [routerLink]="['/repositories',row.fullName.replace('/','~')]">{{row.fullName}}</a></td>
+                <td>{{row.state}}</td>
+                <td>@if(row.contributor && loginLink(row.contributor);as link){<a [href]="link">{{row.contributor}}</a>}@else{ {{row.contributor ?? 'Unattributed'}} }</td>
+                <td><time [attr.datetime]="row.createdAt">{{row.createdAt | date:'yyyy-MM-dd HH:mm':'UTC'}}</time></td>
+                <td>@if(row.mergedAt;as merged){<time [attr.datetime]="merged">{{merged | date:'yyyy-MM-dd HH:mm':'UTC'}}</time>}@else{—}</td>
+              </tr>}@empty{<tr><td colspan="6">No public pull requests on this page.</td></tr>}</tbody>
+            </table>
+          </div>
+        }
+        @if(details()?.commits || details()?.pulls){
+          <nav class="history-pages" aria-label="Activity history pages">
+            <button type="button" [disabled]="historyPage()===1" (click)="go(historyPage()-1)">Previous</button>
+            <span aria-live="polite">Page {{historyPage()}}</span>
+            <button type="button" [disabled]="!(details()?.commits?.hasNext || details()?.pulls?.hasNext)" (click)="go(historyPage()+1)">Next</button>
+          </nav>
+        }
+        @if(details()?.rankings;as rankings){
+          <p>Ranked by commits and PRs opened in the selected dates.</p>
+          <div class="activity-table" tabindex="0" role="region" aria-label="Contributor rankings table">
+            <table><thead><tr><th scope="col">Contributor</th><th scope="col">Commits</th><th scope="col">PRs opened</th><th scope="col">Activity</th></tr></thead>
+              <tbody>@for(row of rankings;track row.contributor){<tr>
+                <td>@if(loginLink(row.contributor);as link){<a [href]="link">{{row.contributor}}</a>}@else{ {{row.contributor}} } @if(row.bot){<small>Bot</small>}</td>
+                <td>{{row.commits}}</td><td>{{row.pullRequests}}</td>
+                <td><a routerLink="/commits" [queryParams]="{from:f().from,through:f().through,repository:f().repository || null,contributor:row.contributor}">Activity atlas</a></td>
+              </tr>}@empty{<tr><td colspan="4">No attributed public activity matched this selection.</td></tr>}</tbody>
+            </table>
+          </div>
+        }
+      </section>
     }
 
     @if(['repositories','system','commits'].includes(screen())){

@@ -1,4 +1,5 @@
 import {Component, DestroyRef, computed, effect, inject, input, signal, untracked} from '@angular/core';
+import {DatePipe} from '@angular/common';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {toSignal} from '@angular/core/rxjs-interop';
 import {SnapshotDelivery} from './snapshot-delivery';
@@ -11,7 +12,7 @@ const titles:Record<Screen,string> = {
   repositories:'Repository coverage', system:'Public operations', search:'Search activity'
 };
 @Component({
-  selector:'dd-public-analysis', imports:[RouterLink, RelationshipMap],
+  selector:'dd-public-analysis', imports:[RouterLink, RelationshipMap, DatePipe],
   templateUrl:'./public-analysis.html',styleUrl:'./public-analysis.css'
 })
 export class PublicAnalysis {
@@ -36,6 +37,12 @@ export class PublicAnalysis {
   readonly pending=signal(false);
   readonly failed=signal(false);
   readonly refreshDue=signal(false);
+  readonly details=signal<Awaited<ReturnType<PublicIntelligence['detail']>> | null>(null);
+  readonly detailStatus=signal<'loading'|'unavailable'|null>(null);
+  readonly historyPage=computed(()=>{
+    const page=Number(this.query().get('page') ?? 1);
+    return Number.isInteger(page) && page >= 1 && page <= 401 ? page : 1;
+  });
   readonly blocked=computed(()=>['withdrawn','invalid'].includes(this.delivery.gate()));
   readonly repos=computed(()=>this.delivery.repositories().filter(r=>!this.f().repository || r.fullName===this.f().repository));
   readonly snapshot=computed(()=>!this.blocked() && !this.error() && !this.reading() && this.repos().length ? this.delivery.current() : null);
@@ -114,12 +121,26 @@ export class PublicAnalysis {
       }).catch(()=>{if(!request.signal.aborted)this.failed.set(true);})
         .finally(()=>{if(!request.signal.aborted)this.pending.set(false);});
     });
+    effect(cleanup=>{
+      const reading=this.reading(), screen=this.screen(), f=this.f(), page=this.historyPage();
+      const origin=this.delivery.config()?.publicApiOrigin;
+      this.details.set(null); this.detailStatus.set(null);
+      if (!origin || !reading?.coverage.length || this.blocked() ||
+          (screen !== 'commits' && screen !== 'pulls' && screen !== 'contributors')) return;
+      const request=new AbortController();
+      cleanup(()=>request.abort());
+      this.detailStatus.set('loading');
+      void this.api.detail(origin, screen, f, (page-1)*25, reading.coverage, request.signal).then(data=>{
+        if (request.signal.aborted || Date.now() >= reading.deadline) return;
+        this.details.set(data); this.detailStatus.set(null);
+      }).catch(()=>{if(!request.signal.aborted)this.detailStatus.set('unavailable');});
+    });
   }
   retry(){this.tick.update(n=>n+1);}
   apply(event:Event){
     event.preventDefault();
     const form=new FormData(event.target as HTMLFormElement);
-    const fields:Record<string,string|null>={to:null,day:null,node:null};
+    const fields:Record<string,string|null>={to:null,day:null,node:null,page:null};
     for(const key of ['from','through','repository','contributor','limit','q'])fields[key]=String(form.get(key)??'').trim() || null;
     fields['excludeBots']=form.has('excludeBots')?'true':null;
     void this.router.navigate([],{relativeTo:this.route,queryParams:fields,queryParamsHandling:'merge'})
@@ -129,7 +150,8 @@ export class PublicAnalysis {
     void this.router.navigate([],{relativeTo:this.route,queryParams:fields,queryParamsHandling:'merge'});
   }
   pick(id:string){this.update({node:this.selected()?.id===id?null:id});}
+  go(page:number){if(page>=1 && page<=401)this.update({page:page===1?null:String(page)});}
   selectDay(day:string){if(date(day))this.update({day});}
-  hour(n:number|null){return n===null?'No sample':new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(n)+' h';}
+  hour(n:number|null){return n===null?'Unavailable':new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(n)+' h';}
   loginLink(name:string){return login(name) && !name.endsWith('[bot]') ? 'https://github.com/'+name : null;}
 }

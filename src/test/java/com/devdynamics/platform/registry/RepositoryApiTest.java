@@ -201,12 +201,16 @@ class RepositoryApiTest {
     void publicSpaRoutesForwardWithoutOpeningProtectedEndpoints() throws Exception {
         mvc.perform(get("/")).andExpect(forwardedUrl("/index.html"));
         mvc.perform(get("/repositories/1")).andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get("/repositories/owner~project")).andExpect(forwardedUrl("/index.html"));
         mvc.perform(get("/search").param("q", "fixture")).andExpect(forwardedUrl("/index.html"));
         mvc.perform(get("/workspace.json")).andExpect(status().isOk()).andExpect(jsonPath("$.operator").value(false));
         mvc.perform(get("/api/v1/repositories/1")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/repositories/1/sync")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/search/reindex")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/demo/search")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/demo/search")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/demo/analytics/summary")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/demo").header(HEADER, KEY)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -226,6 +230,8 @@ class RepositoryApiTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(get("/api/public/analytics/summary").param("startDate", "2024-01-01T00:00:00Z")
                         .param("endDate", "2026-01-01T00:00:00Z")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/public/analytics/commit-history").param("offset", "10001")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/public/analytics/pr-history")).andExpect(status().isUnauthorized());
         verifyNoInteractions(jdbc);
     }
 

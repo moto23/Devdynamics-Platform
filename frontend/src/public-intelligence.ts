@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
-import { activityParams, atlas, cohort, coverageList, edge, filterError, hit, list, operations, reference } from './intelligence-contract';
-import type { Atlas, Cohort, Coverage, Edge, Filters, Hit, Operations } from './intelligence-contract';
+import { activityParams, atlas, cohort, commitEntry, coverageList, edge, filterError, history, hit, list, operations,
+  pullEntry, ranking, reference } from './intelligence-contract';
+import type { Atlas, Cohort, CommitEntry, Coverage, Edge, Filters, History, Hit, Operations, PullEntry, Ranking } from './intelligence-contract';
 
 export type Screen = 'commits'|'contributors'|'pulls'|'repositories'|'search'|'system';
 export interface Reading {
@@ -37,6 +38,31 @@ export class PublicIntelligence {
       }
       return JSON.parse(json+decoder.decode());
     } finally { await reader.cancel().catch(()=>{}); }
+  }
+
+  async detail(origin: string, screen: 'commits' | 'pulls' | 'contributors', f: Filters, offset: number,
+               coverage: Coverage[], signal: AbortSignal): Promise<{
+    commits?: History<CommitEntry>; pulls?: History<PullEntry>; rankings?: Ranking[];
+  }> {
+    const names = new Set(coverage.map(row => row.fullName));
+    const loginMatches = (value: string | null) =>
+      !f.contributor || value?.toLowerCase() === f.contributor.toLowerCase();
+    const params = activityParams(f, screen === 'contributors');
+    if (screen !== 'contributors') params.set('offset', String(offset));
+    if (screen === 'commits') {
+      const data = await this.read(origin, 'analytics/commit-history', params, signal);
+      if (history(data, commitEntry, row => row.fullName + '/' + row.sha) &&
+          data.items.every(row => names.has(row.fullName) && loginMatches(row.contributor))) return { commits: data };
+    } else if (screen === 'pulls') {
+      const data = await this.read(origin, 'analytics/pr-history', params, signal);
+      if (history(data, pullEntry, row => row.fullName + '/' + row.number) &&
+          data.items.every(row => names.has(row.fullName) && loginMatches(row.contributor))) return { pulls: data };
+    } else {
+      const data = await this.read(origin, 'analytics/contributor-rankings', params, signal);
+      if (list(data, f.limit, ranking, row => row.contributor.toLowerCase()) &&
+          data.every(row => loginMatches(row.contributor) && !(f.excludeBots && row.bot))) return { rankings: data };
+    }
+    throw Error('Invalid public activity');
   }
   async load(origin:string, screen:Screen, f:Filters, q:string, signal:AbortSignal,
              onCoverage:(rows:Coverage[])=>void):Promise<Reading> {

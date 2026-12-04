@@ -9,7 +9,9 @@ import {createRequire} from 'node:module';
 import {fixture} from './snapshot-fixture.mjs';
 
 // Deterministic isolated browser fixtures. No hosted endpoints or credentials.
-const dir=resolve('dist/static/browser'), shots=resolve('../target/phase4b-screenshots');
+const combined=process.argv.includes('--combined');
+const dir=resolve(combined?'dist/devdynamics/browser':'dist/static/browser');
+const shots=resolve(combined?'../target/public-correction-review':'../target/phase4b-screenshots');
 await mkdir(shots,{recursive:true});
 const snap=fixture(), repo='fixture/repo', today=snap.coverageStart;
 const bytes=JSON.stringify(snap);
@@ -40,7 +42,8 @@ const server=createServer(async(req,res)=>{
     if(req.method!=='GET' || !path.startsWith('/api/public/') || req.headers.cookie || req.headers.authorization ||
         req.headers['x-admin-key'])forbidden.push(path);
     calls.push(u);
-    if(path.endsWith('/snapshot') || mode==='offline')return json({},503);
+    if(mode==='offline')return json({},503);
+    if(path.endsWith('/snapshot'))return combined?json(revoked?{...snap,repositories:[]}:snap):json({},503);
     if(path.endsWith('/coverage'))return json(covered);
     if(path.endsWith('/operations'))return json({eligibleRepositories:eligible.length,lastSuccess:revoked?null:stamp});
     if(path.endsWith('/constellation')){
@@ -57,6 +60,19 @@ const server=createServer(async(req,res)=>{
       return json({source:'GitHub',from:p.get('from'),through:p.get('through'),days,repositories:covered});
     }
     if(path.endsWith('/pr-intelligence'))return json(eligible.map(fullName=>({...cohort,fullName})));
+    if(path.endsWith('/commit-history')){
+      const offset=Number(p.get('offset'));
+      const rows=eligible.includes(repo)?Array.from({length:offset?1:25},(_,i)=>({
+        fullName:repo,sha:(offset+i+1).toString(16).padStart(4,'0').padEnd(40,'a'),contributor:'fixture-dev',committedAt:stamp
+      })):[];
+      return json({items:rows,hasNext:!offset && rows.length===25});
+    }
+    if(path.endsWith('/pr-history'))return json({items:eligible.map(fullName=>({
+      fullName,number:42,contributor:'fixture-dev',createdAt:stamp,mergedAt:stamp,state:'merged'
+    })),hasNext:false});
+    if(path.endsWith('/contributor-rankings'))return json(eligible.length?[{
+      contributor:'fixture-dev',bot:false,commits:8,pullRequests:3
+    }]:[]);
     if(path.endsWith('/search'))return json(p.get('q')==='999'?[]:[{type:'pull-request',reference:'42',occurredAt:stamp,fullName:repo,
       url:searchUnsafe?'https://example.invalid/':'https://github.com/'+repo+'/pull/42'}]);
     forbidden.push(path);return json({},404);
@@ -87,6 +103,35 @@ try{
   const wait=phrase=>page.waitForFunction(t=>document.querySelector('dd-public-analysis')?.textContent.includes(t),{},phrase);
   const retry=()=>page.click('.source button');
   const single='?from='+today+'&through='+today+'&repository=fixture%2Frepo';
+  if(combined){
+    await page.setViewport({width:1440,height:900});
+    await visit('/dashboard');
+    await page.waitForSelector('[data-activity] dd');
+    assert.match(await page.$eval('main',n=>n.innerText),/Engineering overview/);
+    assert.doesNotMatch(await page.$eval('body',n=>n.innerText),/Demo workspace|sample data/i);
+    await page.screenshot({path:resolve(shots,'fixture-overview-desktop.png'),fullPage:true});
+    await page.setViewport({width:390,height:844});
+    await visit('/commits'+single);
+    await page.waitForSelector('.activity-table tbody a');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.screenshot({path:resolve(shots,'fixture-commit-history-mobile.png'),fullPage:true});
+    await page.click('.history-pages button:last-child');
+    await page.waitForFunction(()=>document.querySelector('.history-pages span')?.textContent.includes('Page 2') &&
+      document.querySelectorAll('.activity-table tbody tr').length===1);
+    assert.ok(calls.some(u=>u.pathname.endsWith('/commit-history') && u.searchParams.get('offset')==='25'));
+    await visit('/pulls'+single);
+    await page.waitForSelector('.activity-table tbody a[href$="/pull/42"]');
+    await visit('/contributors'+single);
+    await page.waitForSelector('.activity-table tbody a[href="https://github.com/fixture-dev"]');
+    revoked=true;
+    await page.setViewport({width:1440,height:900});
+    await visit('/dashboard');
+    await page.waitForFunction(()=>document.querySelector('[data-freshness]')?.textContent.includes('No eligible data'));
+    assert.equal(await page.$('[data-activity]'),null);
+    await page.screenshot({path:resolve(shots,'public-dashboard-unavailable.png'),fullPage:true});
+    assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
+    console.log('Combined build passed same-origin public dashboard, mobile history, pagination, PRs and rankings.');
+  } else {
   async function auditPopulated(route) {
     await page.addScriptTag({path:createRequire(import.meta.url).resolve('axe-core/axe.min.js')});
     const findings=await page.evaluate(async()=>(await window.axe.run(document,{
@@ -183,4 +228,5 @@ try{
   console.log('Loopback observation timings in milliseconds:',JSON.stringify(timings));
   assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
   console.log('Isolated Chrome passed 390/768/1440, graph keyboard selection, deep links, live endpoints, cancellation, timeout, fallback, revocation and withdrawal.');
+  }
 }finally{await browser?.close();server.closeAllConnections();server.close();}

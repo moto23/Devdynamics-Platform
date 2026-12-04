@@ -67,7 +67,7 @@ try {
   await page.goto(origin + '/repositories/fixture~repo', { waitUntil: 'domcontentloaded' });
   await waitText('h1', 'Repository detail');
   const shellMs = await page.evaluate(() => Math.round(performance.now()));
-  await waitText('[data-activity]', '6 commits');
+  await waitText('[data-activity] dd', '6');
   const snapshotMs = await page.evaluate(() => Math.round(performance.now()));
   await waitText('[data-freshness]', 'Published snapshot');
   console.log('STATIC loopback mobile shellMs=%d snapshotMs=%d', shellMs, snapshotMs);
@@ -82,17 +82,17 @@ try {
   assert.equal(await page.$('[data-activity]'), null);
   publication = manifest;
   await recheck();
-  await waitText('[data-activity]', '6 commits');
+  await waitText('[data-activity] dd', '6');
 
   state = 'slow';
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await waitText('[data-activity]', '6 commits');
+  await waitText('[data-activity] dd', '6');
   await ready();
   assert.equal(attempts, 6);
   state = 'live';
   await page.evaluate(() => Array.from(document.querySelectorAll('button')).find(
     button => button.textContent?.includes('Refresh live data')).click());
-  await waitText('[data-activity]', '8 commits');
+  await waitText('[data-activity] dd', '8');
   await waitText('[data-freshness]', 'Live API response');
   await ready();
   state = 'removed';

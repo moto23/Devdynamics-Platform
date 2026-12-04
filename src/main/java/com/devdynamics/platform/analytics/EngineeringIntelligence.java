@@ -17,10 +17,60 @@ import com.devdynamics.platform.analytics.AnalyticsQueries.Filters;
 
 @Service
 class EngineeringIntelligence {
+    private static final int HISTORY_SIZE = 25;
+    private static final String PUBLIC_LOGIN = "c.provider = 'github' AND c.login ~* '^[a-z0-9]([a-z0-9-]{0,37}[a-z0-9])?(\\[bot\\])?$'";
     private final JdbcClient jdbc;
 
     EngineeringIntelligence(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    History<CommitEntry> commits(Filters filters, int offset) {
+        var scoped = scope(filters, "a.committed_at", true);
+        var rows = jdbc.sql("""
+                SELECT r.full_name, a.sha, CASE WHEN %s THEN c.login END AS contributor, a.committed_at
+                %s %s AND a.sha ~ '^[0-9a-f]{40}([0-9a-f]{24})?$'
+                ORDER BY a.committed_at DESC, a.id DESC LIMIT :size OFFSET :offset
+                """.formatted(PUBLIC_LOGIN, COMMITS, scoped.where()))
+                .params(scoped.params()).param("size", HISTORY_SIZE + 1).param("offset", offset)
+                .query(CommitEntry.class).list();
+        return history(rows, offset);
+    }
+
+    History<PullEntry> pullHistory(Filters filters, int offset) {
+        var scoped = scope(filters, "a.created_at", true);
+        var rows = jdbc.sql("""
+                SELECT r.full_name, a.number, CASE WHEN %s THEN c.login END AS contributor, a.created_at, a.merged_at,
+                       CASE WHEN a.merged_at IS NOT NULL THEN 'merged' ELSE a.state END AS state
+                %s %s AND a.number > 0 AND a.state IN ('open', 'closed')
+                ORDER BY a.created_at DESC, a.id DESC LIMIT :size OFFSET :offset
+                """.formatted(PUBLIC_LOGIN, PULLS, scoped.where()))
+                .params(scoped.params()).param("size", HISTORY_SIZE + 1).param("offset", offset)
+                .query(PullEntry.class).list();
+        return history(rows, offset);
+    }
+
+    private static <T> History<T> history(List<T> rows, int offset) {
+        return new History<>(rows.subList(0, Math.min(HISTORY_SIZE, rows.size())),
+                rows.size() > HISTORY_SIZE && offset + HISTORY_SIZE <= 10000);
+    }
+
+    List<Ranking> rankings(Filters filters, int limit) {
+        var commits = scope(filters, "a.committed_at", true);
+        var pulls = scope(filters, "a.created_at", true);
+        return jdbc.sql("""
+                WITH activity AS (
+                    SELECT c.id, count(*) AS commits, 0 AS pulls %s %s AND %s GROUP BY c.id
+                    UNION ALL
+                    SELECT c.id, 0, count(*) %s %s AND %s GROUP BY c.id
+                )
+                SELECT min(c.login) AS contributor, bool_or(c.bot) AS bot, sum(x.commits)::bigint AS commits,
+                       sum(x.pulls)::bigint AS pull_requests
+                FROM activity x JOIN contributors c ON c.id = x.id
+                GROUP BY lower(c.login)
+                ORDER BY sum(x.commits + x.pulls) DESC, lower(c.login) LIMIT :limit
+                """.formatted(COMMITS, commits.where(), PUBLIC_LOGIN, PULLS, pulls.where(), PUBLIC_LOGIN))
+                .params(commits.params()).param("limit", limit).query(Ranking.class).list();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -127,6 +177,11 @@ class EngineeringIntelligence {
     }
 
     record Atlas(String source, LocalDate from, LocalDate through, List<Day> days, List<Coverage> repositories) {}
+    record History<T>(List<T> items, boolean hasNext) {}
+    record CommitEntry(String fullName, String sha, String contributor, OffsetDateTime committedAt) {}
+    record PullEntry(String fullName, int number, String contributor, OffsetDateTime createdAt, OffsetDateTime mergedAt,
+                     String state) {}
+    record Ranking(String contributor, boolean bot, long commits, long pullRequests) {}
     record Day(LocalDate day, long commits, long pullRequestsOpened, long pullRequestsMerged) {}
     record Relationship(String repositoryNode, String contributorNode, String edgeId, String repository,
                         String contributor, boolean bot, long commits, long pullRequests) {}
