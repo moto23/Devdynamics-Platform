@@ -106,7 +106,17 @@ try {
       checking = {width, colorScheme, name};
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,name+' overflow');
       if (!await page.evaluate(()=>!!window.axe)) await page.addScriptTag({path:axePath});
-      const violations=await page.evaluate(async()=>(await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>({rule:v.id,targets:v.nodes.map(n=>[n.target,n.failureSummary])})));
+      const tags=['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa'];
+      const filters = engine==='firefox' && name==='sign-in'
+        ? await page.evaluate(tags=>window.axe.getRules(tags).map(rule=>({type:'rule',values:[rule.ruleId]})),tags)
+        : [{type:'tag',values:tags}];
+      const violations=[];
+      for (const runOnly of filters) {
+        checking.rule=runOnly.type==='rule' ? runOnly.values[0] : undefined;
+        const result=await page.evaluate(async runOnly=>(await window.axe.run(document,{runOnly})).violations
+          .map(v=>({rule:v.id,targets:v.nodes.map(n=>[n.target,n.failureSummary])})),runOnly);
+        violations.push(...result);
+      }
       if (violations.length) {findings.push({width,name,violations}); console.log(JSON.stringify(findings.at(-1)));}
       screens.push({width,colorScheme,name});
     }
@@ -127,9 +137,9 @@ try {
     assert.equal(await page.locator('[name=password]').count(),0);
     await page.goto(operator+'/operator');
     await page.getByLabel('Password',{exact:true}).waitFor();
+    await check('sign-in');
     await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Skip to content');
     await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>document.activeElement.id),'main');
-    await check('sign-in');
     const login=async pass=>{await page.getByLabel('Password',{exact:true}).fill(pass);await button('Sign in').click();};
     await login('wrong');await wait('Sign-in was rejected.');
     await login('fixture-only');await wait('Latest success');

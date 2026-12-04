@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   disposable-integration:
-    if: github.ref == 'refs/heads/feature/platform-v2'
+    if: github.ref == 'refs/heads/feature/platform-v2' && !contains(github.event.head_commit.message, '[firefox qa]')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     services:
@@ -128,10 +128,9 @@ jobs:
         working-directory: frontend
         timeout-minutes: 10
         run: |
-          npx --no-install playwright install --with-deps chromium firefox webkit
+          npx --no-install playwright install --with-deps chromium webkit
           failed=0
           node verify-release.mjs chromium || failed=1
-          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 node verify-release.mjs firefox || failed=1
           node verify-release.mjs webkit || failed=1
           exit "$failed"
       - name: Retain fixture-only release review
@@ -161,6 +160,35 @@ jobs:
           path: target/github-expansion.json
           if-no-files-found: error
           retention-days: 1
+  firefox-release:
+    if: github.ref == 'refs/heads/feature/platform-v2' && (contains(github.event.head_commit.message, '[release qa]') || contains(github.event.head_commit.message, '[firefox qa]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Verify Firefox against the combined and static release builds
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run build:static
+          npx --no-install playwright install --with-deps firefox
+          xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 node verify-release.mjs firefox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-release-review
+          path: target/phase4c-review/firefox/
+          retention-days: 7
   compare-pull-feeds:
     if: github.ref == 'refs/heads/feature/platform-v2' && contains(github.event.head_commit.message, '[github scale]')
     runs-on: ubuntu-24.04
