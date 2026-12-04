@@ -11,8 +11,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpSession;
@@ -33,7 +36,7 @@ import com.devdynamics.platform.sync.GitHubRepositoryVerifier;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @AutoConfigureMockMvc
-@SpringBootTest(properties = {"devdynamics.admin-key=test-only-key", "devdynamics.sync.enabled=false"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"devdynamics.admin-key=test-only-key", "devdynamics.sync.enabled=false"})
 @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_TEST_JDBC_URL",
         matches = "jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost)(?::[0-9]+)?/[a-zA-Z0-9_]+")
 class OperatorPostgresTest {
@@ -47,6 +50,8 @@ class OperatorPostgresTest {
         registry.add("spring.datasource.username", () -> System.getenv("DEVDYNAMICS_TEST_DB_USER"));
         registry.add("spring.datasource.password", () -> System.getenv("DEVDYNAMICS_TEST_DB_PASSWORD"));
         registry.add("spring.flyway.schemas", () -> SCHEMA);
+        registry.add("spring.web.resources.static-locations", () -> Path.of("frontend/dist/devdynamics/browser")
+                .toAbsolutePath().toUri().toString());
         String hash = new BCryptPasswordEncoder().encode("disposable-operator-test");
         registry.add("DEVDYNAMICS_OPERATOR_PASSWORD_HASH", () -> hash);
     }
@@ -60,6 +65,7 @@ class OperatorPostgresTest {
     void operatorSignInAndPublicationApprovalPersistRedactedAudit(@Autowired MockMvc mvc,
                                                                    @Autowired ObjectMapper json,
                                                                    @Autowired JdbcClient jdbc) throws Exception {
+        long auditStart = jdbc.sql("SELECT coalesce(max(id), 0) FROM operator_audit_events").query(Long.class).single();
         var initial = mvc.perform(get("/operator/session")).andExpect(status().isOk()).andReturn();
         var session = (MockHttpSession) initial.getRequest().getSession(false);
         var token = json.readTree(initial.getResponse().getContentAsString());
@@ -118,7 +124,24 @@ class OperatorPostgresTest {
                 "OPERATOR:PUBLICATION_REVOCATION:SUCCEEDED", "OPERATOR:BACKFILL_SETTINGS:SUCCEEDED",
                 "OPERATOR:BACKFILL:SUCCEEDED", "OPERATOR:PAUSE:SUCCEEDED", "OPERATOR:RESUME:SUCCEEDED",
                 "OPERATOR:ACTIVATE:SUCCEEDED", "OPERATOR:REMOVE:SUCCEEDED", "OPERATOR:SIGN_OUT:SUCCEEDED"),
-                jdbc.sql("SELECT actor || ':' || action || ':' || outcome FROM operator_audit_events ORDER BY id")
+                jdbc.sql("SELECT actor || ':' || action || ':' || outcome FROM operator_audit_events WHERE id > :start ORDER BY id").param("start", auditStart)
                         .query(String.class).list());
     }
+    @Test
+    @EnabledIfEnvironmentVariable(named = "DEVDYNAMICS_RELEASE_BROWSER", matches = "true")
+    void combinedBrowserUsesTheSpringSessionAndDisposableDatabase(@LocalServerPort int port,
+                                                                   @Autowired JdbcClient jdbc) throws Exception {
+        when(verifier.verify("fixture/release")).thenReturn(new GitHubRepositoryVerifier.VerifiedRepository("31", "trunk", false));
+        var browser = new ProcessBuilder("node", "frontend/verify-spring-operator.mjs", Integer.toString(port))
+                .inheritIO().start();
+        try {
+            assertTrue(browser.waitFor(2, TimeUnit.MINUTES), "Operator browser timed out");
+            assertEquals(0, browser.exitValue());
+        } finally {
+            browser.destroyForcibly();
+        }
+        assertEquals(0, jdbc.sql("SELECT count(*) FROM tracked_repositories WHERE full_name = 'fixture/release'")
+                .query(Integer.class).single());
+    }
+
 }

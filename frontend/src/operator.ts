@@ -239,7 +239,10 @@ export class Operator implements OnDestroy {
   }
 
   refreshHealth() { return this.act(() => this.loadHealth()); }
-  filter() { this.appliedSearch = this.search.trim(); return this.page(0); }
+  filter() {
+    this.appliedSearch = this.search.trim();
+    return this.act(() => this.list(0), 'Repository search complete.');
+  }
   page(page: number) { return this.act(() => this.list(page)); }
   private async list(page: number) {
     this.clearSelection();

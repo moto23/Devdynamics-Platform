@@ -105,6 +105,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Build Angular
+        id: angular
         if: "!contains(github.event.head_commit.message, '[github scale]') && !contains(github.event.head_commit.message, '[query bench]') && !contains(github.event.head_commit.message, '[observability]')"
         working-directory: frontend
         run: |
@@ -114,13 +115,23 @@ jobs:
           node --test snapshot-contract.test.mjs intelligence-contract.test.mjs
           node verify-static.mjs
           node verify-intelligence.mjs
-      - name: Check release accessibility and operator workflows
+      - name: Exercise the combined browser with Spring Security and PostgreSQL
         if: contains(github.event.head_commit.message, '[release qa]')
+        run: sh ./mvnw -B -ntp -Dtest=OperatorPostgresTest#combinedBrowserUsesTheSpringSessionAndDisposableDatabase test
+        env:
+          DEVDYNAMICS_RELEASE_BROWSER: 'true'
+          DEVDYNAMICS_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/devdynamics_test
+          DEVDYNAMICS_TEST_DB_USER: devdynamics_test
+          DEVDYNAMICS_TEST_DB_PASSWORD: disposable-ci-only
+      - name: Check release accessibility and operator workflows
+        if: "!cancelled() && steps.angular.outcome == 'success' && contains(github.event.head_commit.message, '[release qa]')"
         working-directory: frontend
         timeout-minutes: 10
         run: |
           npx --no-install playwright install --with-deps chromium firefox webkit
-          for engine in chromium firefox webkit; do node verify-release.mjs "$engine"; done
+          failed=0
+          for engine in chromium firefox webkit; do node verify-release.mjs "$engine" || failed=1; done
+          exit "$failed"
       - name: Retain fixture-only release review
         if: always() && contains(github.event.head_commit.message, '[release qa]')
         uses: actions/upload-artifact@v4

@@ -87,14 +87,14 @@ function host(publicOnly) {
 const servers=[host(false),host(true)];
 const [operator,viewer]=await Promise.all(servers.map(async s=>{await new Promise(done=>s.listen(0,'127.0.0.1',done));return 'http://127.0.0.1:'+s.address().port;}));
 const findings=[],screens=[],errors=[];
-let browser;
+let browser, activePage;
 try {
   browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium' && process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
   const axePath=createRequire(import.meta.url).resolve('axe-core/axe.min.js');
   for(const [width,colorScheme] of [[390,'light'],[768,'dark'],[1440,'light']]) {
     reset();
     const ctx=await browser.newContext({viewport:{width,height:width===390?844:900},colorScheme,reducedMotion:'reduce'});
-    const page=await ctx.newPage();
+    const page=await ctx.newPage(); activePage=page;
     page.setDefaultTimeout(8000);
     page.on('pageerror',err=>errors.push(err.message));
     const button=name=>page.getByRole('button',{name,exact:true});
@@ -135,7 +135,7 @@ try {
     failedHealth=false;await button('Refresh overview').click();await wait('Latest success');
     await button('Repositories').click();
     await page.getByLabel('Search registered repositories').fill('observatory');
-    await button('Search').click();await page.waitForFunction(()=>!document.querySelector('.registry button').disabled);
+    await button('Search').click();await wait('Repository search complete.');
     assert.equal(lastSearch,'observatory');
     await page.getByLabel('Working repository').selectOption('1');
     await page.getByLabel('Nickname').fill('Unsaved edit');
@@ -187,4 +187,13 @@ try {
   console.log(JSON.stringify({engine,version:browser.version(),screens:screens.length,findings,errors,forbidden}));
   await writeFile(resolve(artifacts,'checks.json'),JSON.stringify({engine,version:browser.version(),screens,findings,errors,forbidden},null,2));
   assert.deepEqual(errors,[]);assert.deepEqual(forbidden,[]);assert.deepEqual(findings,[]);
+} catch (failure) {
+  if (activePage && !activePage.isClosed()) {
+    console.error(JSON.stringify({engine,completed:screens.at(-1),errors,form:await activePage.evaluate(()=>({
+      heading:document.querySelector('main h2')?.textContent,selected:document.querySelector('.registry select')?.value,
+      status:document.querySelector('.notice')?.textContent,alert:document.querySelector('.problem')?.textContent
+    }))}));
+    await activePage.screenshot({path:resolve(artifacts,'failure.png')});
+  }
+  throw failure;
 } finally {await browser?.close();for(const s of servers){s.closeAllConnections();s.close();}}
