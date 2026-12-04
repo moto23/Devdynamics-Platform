@@ -1,0 +1,140 @@
+<section class="workbench" aria-labelledby="operator-title">
+  <header class="masthead"><h1 id="operator-title">Operator workspace</h1>
+    @if (session()?.authenticated) { <button type="button" (click)="signOut()">Sign out</button> }
+  </header>
+  <p role="alert" class="problem">{{error()}}</p>
+  <p role="status" class="notice">{{busy() ? 'Working…' : message()}}</p>
+  @if (!session()) {
+    @if (!busy()) { <button (click)="checkSession()">Check session</button> }
+  } @else if (!session()?.enabled) { <p>Operator sign-in is disabled on this origin.</p> }
+  @else if (!session()?.authenticated) {
+    <section class="entry"><h2>Sign in</h2><p>Manage repositories, synchronize GitHub history and review publication decisions.</p>
+      <form ngNoForm (submit)="signIn($event)">
+        <label>Username<input name="username" value="operator" required autocomplete="username"></label>
+        <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="primary" [disabled]="busy()">Sign in</button>
+      </form>
+    </section>
+  } @else {
+    <nav class="section-nav" aria-label="Operator sections">
+      @for (name of sections; track name) {
+        <button type="button" [attr.aria-current]="section() === name ? 'page' : null" (click)="section.set(name)">{{name}}</button>
+      }
+    </nav>
+    @if (section() === 'Overview') {
+      <section><div class="heading"><h2>Operations overview</h2><button (click)="refreshHealth()" [disabled]="busy()">Refresh overview</button></div>
+        @if (health(); as h) {
+          @let state = h.ingestionAndPublication;
+          <p class="caption">Observed <dd-instant [value]="checkedAt()"/></p>
+          <dl class="readings">
+            <div><dt>Unfinished runs</dt><dd>{{state.depth}}</dd></div>
+            <div [class.attention]="state.paused > 0"><dt>Paused or rate-limited</dt><dd>{{state.paused}}</dd></div>
+            <div [class.attention]="state.recentFailures > 0"><dt>Failures in five minutes</dt><dd>{{state.recentFailures}}</dd></div>
+          </dl>
+          <div class="columns">
+            <section><h3>Synchronization</h3><dl class="ledger">
+              <div><dt>Latest success</dt><dd><dd-instant [value]="state.lastSuccess" fallback="No completed sync"/></dd></div>
+              <div><dt>PR watermark</dt><dd><dd-instant [value]="state.authoritative" fallback="No completed traversal"/></dd></div>
+              <div><dt>Provisional observation</dt><dd><dd-instant [value]="state.provisional" fallback="None recorded"/></dd></div>
+              <div><dt>Scheduling</dt><dd>{{h.schedulingEnabled ? 'Enabled while awake' : 'Disabled'}}</dd></div>
+            </dl></section>
+            <section><h3>Search and delivery</h3><dl class="ledger">
+              <div><dt>Search index</dt><dd>{{!h.search.enabled ? 'Disabled' : !h.search.available ? 'Unavailable' : h.search.current ? 'Current' : 'Behind source'}}</dd></div>
+              <div><dt>Revision lag</dt><dd>{{h.search.revisionLag ?? 'Unknown'}}</dd></div>
+              <div><dt>Publisher report</dt><dd [class.attention]="state.overdue || state.outcome === 'FAILED'">{{state.outcome ?? 'No report'}}{{state.overdue ? ' (expired)' : ''}}</dd></div>
+              <div><dt>Reported at</dt><dd><dd-instant [value]="state.recordedAt" fallback="No report"/></dd></div>
+              <div><dt>Reported expiry</dt><dd><dd-instant [value]="state.expiresAt" fallback="No deadline"/></dd></div>
+            </dl></section>
+          </div>
+        } @else if (healthError()) { <p>Operational readings are unavailable. Refresh the overview to retry.</p> }
+      </section>
+    } @else {
+      <div class="heading"><h2>{{section()}}</h2></div>
+      <div class="registry">
+        <form (ngSubmit)="filter()"><label>Search registered repositories<input name="search" type="search" maxlength="140" [(ngModel)]="search"></label>
+          <button [disabled]="busy()">Search</button></form>
+        <label>Working repository<select #picker [value]="selected()?.id ?? ''" (change)="choose(picker.value)" [disabled]="busy() || !repositories().items.length">
+          <option value="" disabled>Select a repository</option>
+          @for (r of repositories().items; track r.id) { <option [value]="r.id">{{r.fullName}}{{r.active ? '' : ' (inactive)'}}</option> }
+        </select></label>
+        <div class="paging"><button [disabled]="busy() || !repositories().page" (click)="page(repositories().page-1)">Previous</button>
+          <span>Page {{repositories().page+1}}</span><button [disabled]="busy() || !repositories().hasNext" (click)="page(repositories().page+1)">Next</button></div>
+      </div>
+      @if (loaded() && !repositories().items.length) { <p class="caption">No repositories match this search.</p> }
+      @if (section() === 'Repositories') {
+        <details class="registration"><summary>Register a GitHub repository</summary><form (ngSubmit)="register()" ngNativeValidate>
+          <label>GitHub owner/name<input name="repository" [(ngModel)]="newRepository" maxlength="140" placeholder="owner/name" required></label>
+          <button class="primary" [disabled]="busy()">Verify and register</button></form></details>
+      }
+      @if (selected(); as repo) {
+        <div class="heading"><div><h3 class="repo-name">{{repo.fullName}}</h3><p class="caption">{{repo.active ? 'Active repository' : 'Inactive repository'}}</p></div>
+          <button (click)="refreshDetails()" [disabled]="busy()">Refresh status</button></div>
+        @if (section() === 'Repositories' && repoDraft; as draft) {
+          <form class="fields" (ngSubmit)="saveSettings()" ngNativeValidate>
+            <label>Nickname<input name="nickname" [(ngModel)]="draft.nickname" maxlength="120"></label>
+            <label>Sync interval (minutes)<input name="interval" type="number" min="5" max="10080" [(ngModel)]="draft.syncIntervalMinutes"></label>
+            <label class="wide">Notes<textarea name="notes" [(ngModel)]="draft.notes" maxlength="1000" rows="3"></textarea></label>
+            <label class="check"><input name="pinned" type="checkbox" [(ngModel)]="draft.pinned">Pin repository</label>
+            <div class="actions wide"><button class="primary" [disabled]="busy()">Save settings</button>
+              <button type="button" [disabled]="busy()" (click)="repo.active ? ask('Deactivate', $event) : activate()">{{repo.active ? 'Deactivate' : 'Activate'}}</button>
+              @if (!repo.active) { <button type="button" [disabled]="busy()" (click)="ask('Remove permanently', $event)">Remove permanently</button> }
+            </div>
+          </form>
+        }
+        @if (section() === 'Ingestion' && status(); as s) {
+          <dl class="readings"><div><dt>Stored commits</dt><dd>{{s.uniqueCommits}}</dd></div>
+            <div><dt>Stored pull requests</dt><dd>{{s.uniquePullRequests}}</dd></div></dl>
+          <p>Latest successful incremental sync: <dd-instant [value]="s.lastSuccessfulSyncAt" fallback="None recorded"/>.</p>
+          <p>Next scheduled eligibility: {{s.nextEligibleSyncAt ?? (s.schedulingEnabled ? 'No date available' : 'Scheduling disabled')}}.</p>
+          <h4>Latest run</h4>
+          @if (run(); as r) {
+            <p>{{r.status}} / {{r.phase}}</p>
+            <dl class="ledger"><div><dt>Committed pages / received records</dt><dd>{{r.pagesCommitted}} / {{r.recordsReceived}}</dd></div>
+              <div><dt>Requests / retries / failures</dt><dd>{{r.requestsAttempted}} / {{r.retries}} / {{r.failures}}</dd></div>
+              <div><dt>Commit checkpoint</dt><dd><dd-instant [value]="r.commitsCompletedAtUtc" fallback="Incomplete"/></dd></div>
+              <div><dt>PR checkpoint</dt><dd><dd-instant [value]="r.pullsCompletedAtUtc" fallback="Incomplete"/></dd></div>
+              @if (r.provisionalObservedAt) { <div><dt>Provisional PR observation</dt><dd>{{r.provisionalObservedAt}}</dd></div> }
+              @if (r.retryAtUtc) { <div><dt>Retry eligible at</dt><dd>{{r.retryAtUtc}}</dd></div> }
+            </dl>
+            @if (r.error) { <p class="problem">{{r.error}}</p> }
+          } @else { <p>No synchronization run recorded.</p> }
+          <div class="actions"><button class="primary" [disabled]="busy() || !repo.active || unfinished()" (click)="sync('')">Start sync</button>
+            <button [disabled]="busy() || !repo.active || unfinished()" (click)="sync('/backfill')">Start backfill</button>
+            <button [disabled]="busy() || !unfinished() || run()?.status === 'PAUSED'" (click)="sync('/pause')">Pause</button>
+            <button [disabled]="busy() || !repo.active || run()?.status !== 'PAUSED'" (click)="sync('/resume')">Resume</button></div>
+          @if (policyDraft; as p) {
+            <h4>Backfill policy</h4><form class="fields" (ngSubmit)="savePolicy()" ngNativeValidate>
+              <label class="wide">Historical start (optional ISO timestamp with timezone)<input name="start" [(ngModel)]="p.startDate" placeholder="2026-01-01T00:00:00Z"></label>
+              <label>Lookback days<input type="number" name="lookback" min="1" max="3650" required [(ngModel)]="p.lookbackDays"></label>
+              <label>Request budget<input type="number" name="requests" min="3" max="100" required [(ngModel)]="p.requestBudget"></label>
+              <label>Page budget<input type="number" name="pages" min="1" max="100" required [(ngModel)]="p.pageBudget"></label>
+              <label>Record budget<input type="number" name="records" min="1" max="10000" required [(ngModel)]="p.recordBudget"></label>
+              <label>Execution seconds<input type="number" name="seconds" min="30" max="1800" required [(ngModel)]="p.executionSeconds"></label>
+              <div class="wide"><button class="primary" [disabled]="busy()">Save backfill policy</button></div></form>
+          }
+        }
+        @if (section() === 'Publication' && status(); as s) {
+          <dl class="ledger"><div><dt>Observed GitHub visibility</dt><dd>{{s.privateRepository === null ? 'Unverified' : s.privateRepository ? 'Private' : 'Public'}}</dd></div>
+            <div><dt>Administrator approval</dt><dd>{{s.publicationApproved ? 'Approved' : 'Withheld'}}</dd></div>
+            <div><dt>Last public verification</dt><dd><dd-instant [value]="s.publicVerifiedAt" fallback="Awaiting verification"/></dd></div>
+            <div><dt>Verification expires</dt><dd>{{s.publicVerifiedAt ? deadlineFor(s.publicVerifiedAt) : 'No current deadline'}}</dd></div></dl>
+          <p>Public delivery requires an active approval and fresh anonymous verification. The verification window lasts 30 minutes.</p>
+          <div class="actions"><button [disabled]="busy() || (!s.publicationApproved && (!repo.active || s.privateRepository !== false))"
+            (click)="ask(s.publicationApproved ? 'Revoke publication' : 'Approve publication', $event)">{{s.publicationApproved ? 'Revoke publication' : 'Approve publication'}}</button>
+            @if (s.publicationApproved && repo.active) { <button [disabled]="busy() || unfinished()" (click)="sync('')">Queue verification sync</button> }</div>
+        }
+      }
+    }
+    <dialog #confirm aria-labelledby="decision" (close)="closed()">
+      <h2 id="decision">{{intent}}</h2><p>{{selected()?.fullName}}</p>
+      @switch (intent) {
+        @case ('Remove permanently') { <label>Type the exact repository name to delete its stored activity<input name="confirm" autocomplete="off" [(ngModel)]="confirmation"></label> }
+        @case ('Approve publication') { <p>Eligible activity from this approval can appear in public analytics after verification and synchronization.</p> }
+        @case ('Revoke publication') { <p>Future eligible reads exclude this repository. Published copies remain until withdrawal is observed or eligibility expires. Downloaded copies cannot be recalled.</p> }
+        @case ('Deactivate') { <p>Deactivation stops new synchronization and removes the repository from eligible public reads.</p> }
+      }
+      <div class="actions"><button autofocus (click)="confirm.close()">Cancel</button>
+        <button [disabled]="busy() || (intent === 'Remove permanently' && confirmation !== selected()?.fullName)" (click)="this.confirm()">Confirm {{intent?.toLowerCase()}}</button></div>
+    </dialog>
+  }
+</section>

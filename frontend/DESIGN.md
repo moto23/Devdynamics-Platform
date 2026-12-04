@@ -1,5 +1,11 @@
 # DevDynamics interface
 
+## Phase 4C operations workbench
+
+The same-origin operator screen uses the observatory rail, editorial headings, tabular counts and a ruled ledger. Four section buttons preserve the working repository as operators move between readings and settings. Counts describe committed work. The interface renders unknown checkpoints and publication deadlines explicitly. Both themes reuse the existing color and typography tokens. UTC timestamps retain machine-readable values. Mobile headings, registry forms and readings reflow into one column.
+
+The primary control in each editing section commits a draft. Sign-out stays reachable while requests are outstanding. Sensitive decisions open a native dialog with initial focus on Cancel. The public route graph excludes the operator component. The shared workspace loads independently of the landing illustration. See the [release review](../docs/phase4c-release.md) for the browser matrix, images and measured performance.
+
 ## Phase 4B analytics interactions
 
 The atlas uses Monday-first calendar columns. Each keyboard-focusable day announces its UTC date and three event counts. Selecting a day retains the range and opens that day's breakdown. An exported daily series is clipped to the intersection of the filter and the snapshot window.

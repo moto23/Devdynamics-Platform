@@ -14,6 +14,8 @@ import { ThemeButton } from './theme';
 export class Landing implements AfterViewInit, OnDestroy {
   @ViewChild('field', { static: true }) field!: ElementRef<HTMLCanvasElement>;
   @ViewChild('story', { static: true }) story!: ElementRef<HTMLElement>;
+  @ViewChild('poster', { static: true }) poster!: ElementRef<HTMLImageElement>;
+  private posterPainted = false;
   readonly instruments = [
     { path: 'commits', name: 'Activity atlas', detail: 'Explore daily commit patterns.' },
     { path: 'contributors', name: 'Contributor constellation', detail: 'Trace participation across repositories.' },
@@ -62,6 +64,14 @@ export class Landing implements AfterViewInit, OnDestroy {
       this.updateScene();
     });
     this.observer.observe(canvas);
+    // Decode and present the SVG before compiling shaders on the main thread.
+    void this.poster.nativeElement.decode().catch(() => undefined).then(() => {
+      if (this.events.signal.aborted) return;
+      requestAnimationFrame(() => {
+        this.posterPainted = true;
+        this.updateScene();
+      });
+    });
     void this.setupStory();
   }
 
@@ -80,7 +90,7 @@ export class Landing implements AfterViewInit, OnDestroy {
   }
 
   private canAnimate() {
-    return this.visible && !document.hidden && !this.motion.matches && !this.unavailable &&
+    return this.posterPainted && this.visible && !document.hidden && !this.motion.matches && !this.unavailable &&
       !this.paused() && !this.events.signal.aborted;
   }
 

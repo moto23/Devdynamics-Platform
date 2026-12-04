@@ -12,7 +12,7 @@
 </div>
 <figure class="plate"><div class="chart-field">
 <div class="axis ax"></div><div class="axis ay"></div>
-<img src="/media/flow-study.svg" alt="" class="flow-still" [class.replaced]="ready()">
+<img #poster fetchpriority="high" src="/media/flow-study.svg" alt="" class="flow-still" [class.replaced]="ready()">
 <canvas #field aria-hidden="true" (pointermove)="point($event)" [class.drawn]="ready()"></canvas>
 <div class="coordinate c1" aria-hidden="true">x</div><div class="coordinate c2" aria-hidden="true">y</div>
 <div class="plot-tag tag-a">Branch</div><div class="plot-tag tag-b">Merge</div>

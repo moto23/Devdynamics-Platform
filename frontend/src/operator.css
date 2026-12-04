@@ -1,0 +1,57 @@
+/* Hallmark · app screen · existing observatory system · operator workbench · signature: checkpoint readings and publication ledger */
+/* waive 7b: use the established light theme accent ink to preserve contrast on the primary action. */
+/* The large readings and ruled ledger distinguish observed counts from editable policy. */
+:host {display:block}
+.workbench {max-width:72rem; margin:auto; padding:clamp(var(--space-md),4vw,3.5rem) var(--desk-gutter) var(--space-2xl); overflow-wrap:anywhere}
+.masthead,.heading,.actions,.paging {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-sm)}
+.masthead {padding-bottom:var(--space-20); border-bottom:2px solid var(--color-ink)}
+h1,h2,.repo-name {font-family:var(--editorial); font-weight:400; line-height:1.1}
+h1 {font-size:clamp(2.25rem,5vw,4rem); letter-spacing:-.035em}
+h2 {font-size:clamp(1.7rem,3vw,2.7rem)}
+h3,h4 {font-size:1.12rem; margin:var(--space-lg) 0 var(--space-xs)}
+h3.repo-name {font-size:1.7rem; margin:0}
+.heading {margin:1.6rem 0 var(--space-md)}
+button,textarea {color:var(--color-ink); background:var(--color-paper-2); border:1px solid var(--color-field-edge); border-radius:var(--radius-input); padding:.55rem .9rem}
+button {white-space:normal; font-weight:650; min-height:44px}
+button.primary {color:var(--color-accent-ink); background:var(--color-accent); border-color:var(--color-accent)}
+button:active:enabled {transform:translateY(1px)}
+button:hover:enabled {border-color:var(--color-accent)}
+.section-nav {display:flex; flex-wrap:wrap; gap:.3rem; padding:.6rem 0; border-bottom:1px solid var(--color-rule)}
+.section-nav button {background:transparent; border-color:transparent}
+.section-nav [aria-current] {background:var(--color-selected); color:var(--color-mint); border-color:var(--color-field-edge)}
+.caption,.ledger dt,label,.readings dt {color:var(--color-muted); font-size:.9rem}
+.problem,.notice {padding:var(--space-xs) 0; font-weight:650}
+.problem {color:var(--color-error)}
+.notice {color:var(--color-mint)}
+.notice:empty,.problem:empty {padding:0}
+.entry {max-width:30rem; margin:clamp(var(--space-32),5vw,5rem) 0}
+.entry form,.entry p {margin-top:var(--space-md)}
+.entry form {display:grid; gap:var(--space-md)}
+.registry,.readings,.columns,.fields {display:grid; gap:var(--space-md)}
+.columns,.fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+.readings {grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); margin:var(--space-20) 0 var(--space-28)}
+.readings div {border-top:2px solid var(--color-accent); padding:.7rem 0}
+.readings dd {font-family:var(--editorial); font-size:clamp(2.8rem,5vw,4rem); line-height:1.1; margin:0}
+.ledger {margin:0 0 var(--space-md)}
+.ledger div {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.8rem; padding:.7rem 0; border-bottom:1px solid var(--color-rule)}
+.ledger dd {margin:0; font-variant-numeric:tabular-nums}
+.registry {padding:var(--space-md) 0; border-block:1px solid var(--color-rule); grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:end}
+.registry form,.registration form,.actions,.paging {display:flex; justify-content:flex-start; flex-wrap:wrap; align-items:end; gap:.6rem}
+.registry form label,.registration form label {flex:1 1 10rem}
+.paging {align-items:center; grid-column:1/-1}
+label {display:grid; gap:.3rem; font-weight:650; min-width:0}
+input,select,textarea {width:100%; min-width:0; min-height:44px; border:1px solid var(--color-field-edge)}
+.check {display:flex; align-items:center; gap:.55rem}
+.check input {width:1.25rem; min-height:1.25rem}
+.wide {grid-column:1/-1}
+.actions {margin-block:var(--space-md)}
+.registration {border-bottom:1px solid var(--color-rule); padding:.6rem 0}
+summary {cursor:pointer; padding:.65rem 0; font-weight:650}
+.registration form {padding:var(--space-xs) 0 var(--space-md)}
+dialog {background:var(--color-paper); color:var(--color-ink); border:1px solid var(--color-field-edge); padding:1.4rem; width:min(30rem,calc(100% - 2rem))}
+dialog::backdrop {background:var(--color-shadow)}
+dialog p, dialog label {margin:.8rem 0}
+@media(max-width:52rem) {.columns,.registry {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:36rem) {.workbench {padding:1.2rem var(--space-md) var(--space-48)}.fields {grid-template-columns:minmax(0,1fr)} .section-nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.readings {grid-template-columns:minmax(0,1fr)}.readings div {display:flex; justify-content:space-between; align-items:center}.readings dd {font-size:2.25rem}}
+button:disabled {cursor:not-allowed; opacity:1; background:var(--color-paper-3); color:var(--color-muted); border-style:dashed; border-color:var(--color-field-edge)}
+.attention dd,dd.attention {color:var(--color-amber)}

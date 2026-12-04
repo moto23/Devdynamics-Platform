@@ -3,9 +3,8 @@ import { Component, Injectable, inject, signal } from '@angular/core';
 export class Theme {
   readonly light=signal(false);
   constructor(){
-    let saved:string|null=null;
-    try { saved=localStorage.getItem('dd-appearance'); } catch {}
-    this.apply(saved ? saved==='light' : matchMedia('(prefers-color-scheme: light)').matches);
+    const current = document.documentElement.dataset['theme'];
+    this.apply(current ? current === 'light' : matchMedia('(prefers-color-scheme: light)').matches);
   }
   toggle(){this.apply(!this.light()); try{localStorage.setItem('dd-appearance',this.light()?'light':'dark');}catch{}}
   private apply(light:boolean){this.light.set(light);document.documentElement.dataset['theme']=light?'light':'dark';}

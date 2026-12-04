@@ -28,6 +28,8 @@
     "@angular/compiler": "~21.2.0",
     "@angular/compiler-cli": "~21.2.0",
     "@types/three": "0.187.0",
+    "axe-core": "4.14.1",
+    "playwright": "1.65.2",
     "puppeteer-core": "^24.0.0",
     "typescript": "~5.9.3"
   }

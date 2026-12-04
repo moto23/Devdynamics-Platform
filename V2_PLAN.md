@@ -1,5 +1,9 @@
 # DevDynamics Platform V2
 
+## Phase 4C operator and release readiness
+
+The combined build now provides four operator sections with protected session reads, in-memory CSRF, single-flight mutations, deadline-based clearing and exact-name removal. Static builds exclude the operator route and component. In five cold mobile contexts per version the orbital poster remained the LCP element. Counterbalanced local LCP medians were 1,968 ms for 4B and 1,988 ms for 4C. Static initial assets fell from 310.76 to 273.72 kB. Every sample recorded zero CLS. Production cutover is on hold pending isolated HTTPS and device acceptance. [Samples, release procedure and rollback](docs/phase4c-release.md)
+
 ## Phase 4B public analytics
 
 The static viewer consumes the existing public GET endpoints under `/api/public`: `analytics/atlas`, `analytics/constellation`, `analytics/pr-intelligence`, `analytics/coverage`, `operations` and `search`. The application adds no runtime backend changes or dependencies. The API client applies a three-second timeout per request, a 256 KiB response cap, cancellation, DTO validation, repository binding and exact GitHub link checks. Coverage precedes specialized reads. Live results are cleared on filter or route changes and expire by the earliest coverage deadline or 60 seconds. Visitors can explicitly refresh their reading.

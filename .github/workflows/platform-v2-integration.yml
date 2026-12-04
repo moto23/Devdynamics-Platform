@@ -114,6 +114,20 @@ jobs:
           node --test snapshot-contract.test.mjs intelligence-contract.test.mjs
           node verify-static.mjs
           node verify-intelligence.mjs
+      - name: Check release accessibility and operator workflows
+        if: contains(github.event.head_commit.message, '[release qa]')
+        working-directory: frontend
+        timeout-minutes: 10
+        run: |
+          npx --no-install playwright install --with-deps chromium firefox webkit
+          for engine in chromium firefox webkit; do node verify-release.mjs "$engine"; done
+      - name: Retain fixture-only release review
+        if: always() && contains(github.event.head_commit.message, '[release qa]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-browser-review
+          path: target/phase4c-review/
+          retention-days: 7
       - name: Stage and validate snapshot preview
         if: inputs.snapshot_preview || contains(github.event.head_commit.message, '[snapshot preview]') || contains(github.event.head_commit.message, '[github pilot]')
         working-directory: frontend

@@ -5,6 +5,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {resolve,sep,extname} from 'node:path';
 import puppeteer from 'puppeteer-core';
+import {createRequire} from 'node:module';
 import {fixture} from './snapshot-fixture.mjs';
 
 // Deterministic isolated browser fixtures. No hosted endpoints or credentials.
@@ -86,6 +87,13 @@ try{
   const wait=phrase=>page.waitForFunction(t=>document.querySelector('dd-public-analysis')?.textContent.includes(t),{},phrase);
   const retry=()=>page.click('.source button');
   const single='?from='+today+'&through='+today+'&repository=fixture%2Frepo';
+  async function auditPopulated(route) {
+    await page.addScriptTag({path:createRequire(import.meta.url).resolve('axe-core/axe.min.js')});
+    const findings=await page.evaluate(async()=>(await window.axe.run(document,{
+      runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
+    })).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>[n.target,n.failureSummary])})));
+    assert.deepEqual(findings,[],route);
+  }
   const timings=[];
   for(const width of [390,768,1440]){
     await page.setViewport({width,height:900});
@@ -98,6 +106,7 @@ try{
     assert.equal(await page.$('canvas'),null);
     await page.$eval('svg g[role=button]:last-child',node=>node.focus());await page.keyboard.press('Enter');await wait('Selected · fixture-dev');
     await page.screenshot({path:resolve(shots,'relationships-'+width+'.png'),fullPage:true});
+    await auditPopulated('/contributors');
     await page.focus('dd-relationships tbody button');await page.keyboard.press('Space');await wait('Selected · fixture/repo');
   }
   for (const width of [390,768,1440]) {
@@ -106,6 +115,7 @@ try{
       ['/repositories','.coverage dl'],['/system','.analysis dl'],['/search?repository=fixture%2Frepo&q=42','.matches a']]) {
       await visit(path);
       await page.waitForSelector(selector);
+      await auditPopulated(path);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,path+' overflow at '+width);
     }
   }
