@@ -77,7 +77,7 @@ class BoundedSyncTest {
     }
 
     @Test
-    void publicationVisibilityRequiresAnonymousMetadataAndRevokesOnLostAccess() {
+    void publicationVisibilityRequiresDedicatedMetadataAndRevokesOnLostAccess() {
         var approved = new SyncStore.PublicationCheck(23, "owner/project", "23", 7);
         when(store.duePublicationCheck()).thenReturn(Optional.of(approved), Optional.of(approved));
         when(github.visibility("owner/project")).thenReturn(new GitHubClient.Fetched<>(
@@ -91,7 +91,20 @@ class BoundedSyncTest {
     }
 
     @Test
-    void authenticatedPageWaitsForCurrentAnonymousVerificationAndRetainsTheRowEpoch() {
+    void visibilityChangingToPrivateOrAnotherRepositoryRevokesTheApproval() {
+        var check = new SyncStore.PublicationCheck(23, "owner/project", "23", 7);
+        when(store.duePublicationCheck()).thenReturn(Optional.of(check));
+        when(github.visibility("owner/project")).thenReturn(
+                new GitHubClient.Fetched<>(new GitHubClient.Metadata("23", null, null, "main", true), null),
+                new GitHubClient.Fetched<>(new GitHubClient.Metadata("42", null, null, "main", false), null));
+        worker.refreshPublication();
+        worker.refreshPublication();
+        verify(store, org.mockito.Mockito.times(2)).revokeObservedPublication(23);
+        verify(store, never()).verifyPublication(23, 7);
+    }
+
+    @Test
+    void authenticatedPageWaitsForCurrentVerificationAndRetainsTheRowEpoch() {
         var saved = new Job(1, 23, Phase.COMMITS, PAGE.toString(), END, 0, "owner/project", true,
                 null, null, new Plan(true, null, 7, 9, 7, 700, 90, null, 1, 0, 0),
                 "23", 7L, true, null, null);

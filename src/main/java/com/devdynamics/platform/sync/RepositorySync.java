@@ -239,6 +239,7 @@ class RepositorySync {
         } catch (GitHubQuota.Deferred deferred) {
             store.deferReservedRequest(job, deferred.retryAt);
         } catch (GitHubClient.PublicFetchAuthorizationFailure failure) {
+            store.publicationRetry(job.repositoryId(), Instant.now().plusSeconds(120), false, true);
             store.pause(job, "PAUSED", failure.getMessage(), null, false);
         } catch (GitHubClient.Failure failure) {
             if (bounded && failure.accessLost) {
@@ -261,7 +262,7 @@ class RepositorySync {
     }
 
     private void acceptMetadata(long id, String externalId, Long epoch, GitHubClient.Metadata metadata) {
-        if ((externalId != null && !externalId.equals(metadata.externalId())) || (epoch != null && metadata.privateRepo())) {
+        if ((epoch != null && externalId == null) || (externalId != null && !externalId.equals(metadata.externalId())) || (epoch != null && metadata.privateRepo())) {
             throw new GitHubClient.Failure("Repository identity or public visibility changed.", null, false, true);
         }
         store.metadata(id, metadata);

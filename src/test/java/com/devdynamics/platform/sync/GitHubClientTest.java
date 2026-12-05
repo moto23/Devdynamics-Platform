@@ -20,15 +20,17 @@ import org.springframework.web.client.RestClient;
 
 class GitHubClientTest {
     @Test
-    void optInPublicCredentialIsOnlyUsedForTheFeedAndRequiresExplicitEmptyScopes() {
+    void dedicatedPublicCredentialVerifiesMetadataAndFeedsWithExplicitEmptyScopes() {
         var requests = new AtomicInteger();
         var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
             int attempt = requests.incrementAndGet();
             if (attempt <= 2) {
-                assertNull(request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
-                return json(HttpStatus.OK, """
-                        {"id":23,"default_branch":"main","private":false}
+                assertEquals("Bearer ghp_testtoken", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+                var metadata = json(HttpStatus.OK, """
+                        {"id":23,"default_branch":"main","private":false,"visibility":"public"}
                         """);
+                metadata.getHeaders().set("X-OAuth-Scopes", "");
+                return metadata;
             }
             assertEquals("Bearer ghp_testtoken", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
             var response = json(HttpStatus.OK, """
@@ -48,6 +50,25 @@ class GitHubClientTest {
         assertThrows(GitHubClient.Failure.class, () -> github.head("23", true));
         assertThrows(GitHubClient.Failure.class, () -> github.head("23", true));
         assertEquals(5, requests.get());
+    }
+
+    @Test
+    void deniedOrAmbiguousMetadataCannotVerifyPublication() {
+        for (String outcome : new String[]{"private","internal","missing","conflict","scoped","no-header","revoked","hidden"}) {
+            var github = new GitHubClient(RestClient.builder().requestInterceptor((request, body, execution) -> {
+                assertEquals("Bearer ghp_public", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+                if (outcome.equals("revoked")) return json(HttpStatus.UNAUTHORIZED, "{}");
+                if (outcome.equals("hidden")) return json(HttpStatus.NOT_FOUND, "{}");
+                var response = json(HttpStatus.OK, """
+                        {"id":23,"default_branch":"main","private":%s%s}
+                        """.formatted(outcome.equals("private") || outcome.equals("conflict"),
+                        outcome.equals("missing") ? "" : ",\"visibility\":\"" +
+                                (outcome.equals("internal") || outcome.equals("private") ? outcome : "public") + "\""));
+                if (!outcome.equals("no-header")) response.getHeaders().set("X-OAuth-Scopes", outcome.equals("scoped") ? "repo" : "");
+                return response;
+            }), "ordinary-token", null, "ghp_public");
+            assertThrows(GitHubClient.Failure.class, () -> github.visibility("owner/project"), outcome);
+        }
     }
 
     @Test

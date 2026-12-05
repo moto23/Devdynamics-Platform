@@ -42,7 +42,7 @@ class GitHubQuota {
                 ON CONFLICT (credential_scope) DO UPDATE SET remaining = excluded.remaining, reset_at = excluded.reset_at
                 WHERE github_core_budget.reset_at <= now()
                 """).param("scope", scope).update();
-        int reserve = authenticated || visibility ? 0 : jdbc.sql("""
+        int reserve = visibility ? 0 : jdbc.sql("""
                 SELECT CASE WHEN count(*) = 0 THEN 0 ELSE least(48, 2 + count(*) * 3)::integer END
                 FROM tracked_repositories WHERE active AND publication_approved AND provider = 'github'
                 """).query(Integer.class).single();

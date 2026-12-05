@@ -30,6 +30,7 @@ class GitHubClient {
     static final URI API = URI.create("https://api.github.com");
     private static final Pattern NEXT = Pattern.compile("<([^>]+)>\\s*;\\s*rel=\"next\"");
     private static final Pattern PUBLIC_FEED = Pattern.compile("/repositories/[0-9]+/(commits|pulls)");
+    private static final Pattern PUBLIC_METADATA = Pattern.compile("/repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
     private final RestClient client;
     private final String token;
     private final String publicFetchToken;
@@ -65,15 +66,16 @@ class GitHubClient {
     }
 
     Fetched<Metadata> metadata(String fullName) {
-        return metadata(fullName, false);
+        return metadata(fullName, token.isBlank() && authenticatedPublicFetchEnabled());
     }
 
     Fetched<Metadata> metadata(String fullName, boolean publicOnly) {
-        return validated(path(fullName, ""), publicOnly, false, false, this::parseMetadata);
+        URI uri = path(fullName, "");
+        return validated(uri, publicOnly, false, false, response -> parseMetadata(response, publicFetch(uri, publicOnly)));
     }
 
     Fetched<Metadata> visibility(String fullName) {
-        return validated(path(fullName, ""), true, false, true, this::parseMetadata);
+        return validated(path(fullName, ""), true, false, true, response -> parseMetadata(response, authenticatedPublicFetchEnabled()));
     }
 
     boolean authenticatedPublicFetchEnabled() {
@@ -88,10 +90,13 @@ class GitHubClient {
         }
     }
 
-    private Metadata parseMetadata(ResponseEntity<JsonNode> response) {
+    private Metadata parseMetadata(ResponseEntity<JsonNode> response, boolean requireExplicitPublic) {
         JsonNode body = requiredBody(response);
         if (!body.path("private").isBoolean()) {
             throw new Failure("GitHub returned incomplete repository metadata.");
+        }
+        if (requireExplicitPublic && (body.path("private").booleanValue() || !"public".equals(body.path("visibility").textValue()))) {
+            throw new Failure("GitHub did not confirm public repository visibility.", null, false, true);
         }
         String id = required(body, "id");
         if (!id.matches("[0-9]{1,30}")) {
@@ -229,7 +234,7 @@ class GitHubClient {
     private ResponseEntity<JsonNode> fetch(URI uri, boolean allowEmptyRepository, boolean publicOnly, String etag,
                                            boolean visibility) {
         trusted(uri);
-        boolean publicFeed = !visibility && publicFetch(uri, publicOnly);
+        boolean publicFeed = publicFetch(uri, publicOnly);
         String credential = publicOnly ? (publicFeed ? publicFetchToken : "") : token;
         boolean authenticated = !credential.isBlank();
         if (quota != null) {
@@ -250,12 +255,12 @@ class GitHubClient {
             if (quota != null) quota.observe(authenticated, response.getHeaders());
             if (publicFeed) {
                 List<String> scopes = response.getHeaders().get("X-OAuth-Scopes");
-                if (scopes == null || scopes.isEmpty() || scopes.stream().anyMatch(scope -> !scope.isBlank())) {
+                if (scopes == null || scopes.isEmpty() || scopes.stream().anyMatch(scope -> !scope.isEmpty())) {
                     throw new PublicFetchAuthorizationFailure();
                 }
             }
             if (response.getStatusCode().is3xxRedirection() && response.getStatusCode().value() != 304) {
-                throw new Failure("GitHub repository moved or is unavailable.", null, false, !publicFeed);
+                throw new Failure("GitHub repository moved or is unavailable.", null, false, true);
             }
             return response;
         } catch (RestClientResponseException failure) {
@@ -270,7 +275,7 @@ class GitHubClient {
                         false, trackedPrimary(headers));
             }
             boolean accessLost = status == 401 || status == 403 || status == 404 || status == 410 || status == 451;
-            if (publicFeed && accessLost) {
+            if (publicFeed && status == 401) {
                 throw new PublicFetchAuthorizationFailure();
             }
             throw new Failure("GitHub returned HTTP " + status + ".", null, status >= 500, accessLost);
@@ -280,7 +285,8 @@ class GitHubClient {
     }
 
     private boolean publicFetch(URI uri, boolean publicOnly) {
-        return publicOnly && authenticatedPublicFetchEnabled() && PUBLIC_FEED.matcher(uri.getRawPath()).matches();
+        return publicOnly && authenticatedPublicFetchEnabled() && (PUBLIC_FEED.matcher(uri.getRawPath()).matches()
+                || PUBLIC_METADATA.matcher(uri.getRawPath()).matches());
     }
 
     private Instant responseRateLimit(HttpHeaders headers) {

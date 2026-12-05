@@ -286,7 +286,7 @@ class SyncStore {
     void waitForPublicFetchVerification(Job job) {
         jdbc.sql("""
                 UPDATE sync_runs SET status = 'RETRYING', retry_at = clock_timestamp() + interval '60 seconds',
-                    error = 'Waiting for current anonymous public verification.', slice_started_at = NULL
+                    error = 'Waiting for current public verification.', slice_started_at = NULL
                 WHERE id = :id
                 """).param("id", job.id()).update();
     }
