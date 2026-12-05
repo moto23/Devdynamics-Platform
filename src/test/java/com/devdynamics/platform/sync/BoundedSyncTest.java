@@ -122,6 +122,7 @@ class BoundedSyncTest {
         var order = inOrder(github, store);
         order.verify(github).requirePublicFeed(PAGE, "23", "commits");
         order.verify(github).commits(PAGE, true);
+        verify(store, never()).verifyPublication(23, 7);
         order.verify(store).saveCommits(23, rows, 7L);
         order.verify(store).progress(saved, Phase.COMMITS, NEXT, END, null, Counts.NONE);
     }

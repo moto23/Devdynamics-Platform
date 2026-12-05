@@ -109,14 +109,15 @@ class RepositorySync {
     }
 
     @Transactional
-    void refreshPublication() {
-        store.duePublicationCheck().ifPresent(check -> {
+    boolean refreshPublication() {
+        return store.duePublicationCheck().map(check -> {
             try {
                 var response = github.visibility(check.fullName());
                 acceptMetadata(check.id(), check.externalId(), check.publicationEpoch(), response.value());
                 if (response.rateLimitedUntil() != null) {
                     store.publicationRetry(check.id(), response.rateLimitedUntil(), true, false);
                 }
+                return response.rateLimitedUntil() == null;
             } catch (GitHubQuota.Deferred deferred) {
                 store.publicationRetry(check.id(), deferred.retryAt, false, false);
             } catch (GitHubClient.Failure failure) {
@@ -128,7 +129,8 @@ class RepositorySync {
                             limited && !failure.scopeLimited, true);
                 }
             }
-        });
+            return false;
+        }).orElse(false);
     }
 
     private void process(Job job) {
@@ -286,9 +288,6 @@ class RepositorySync {
             throw new GitHubClient.Failure("GitHub returned more records than requested.");
         }
         store.countPage(job, page.received());
-        if (job.publicationEpoch() != null) {
-            store.verifyPublication(job.repositoryId(), job.publicationEpoch());
-        }
     }
 
     static boolean budgetReached(Job job, Instant now) {

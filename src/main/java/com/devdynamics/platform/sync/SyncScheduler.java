@@ -35,6 +35,9 @@ class SyncScheduler {
 
     @Scheduled(fixedDelay = 60_000)
     void refreshPublicVisibility() {
-        sync.refreshPublication();
+        // Reverify up to the production cohort in separate transactions when the service wakes.
+        for (int checked = 0; checked < 6; checked++) {
+            if (!sync.refreshPublication()) break;
+        }
     }
 }
