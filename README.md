@@ -4,25 +4,45 @@
 
 DevDynamics turns verified public GitHub activity into read-only repository, commit, pull request, and contributor analytics. The dashboard distinguishes historical coverage, the last successful sync, live API availability and current publication eligibility.
 
-## Unified public analytics candidate
+## Production GitHub analytics
 
-The feature branch uses the same read-only analytics screens on both hosts. Render uses its same-origin public API and serves the protected operator route. Vercel uses the configured Render API and the existing independent snapshot pointer. The overview covers commits, PR openings and merges in UTC. Repository coverage, the activity atlas, contributor rankings and relationships, PR intelligence, and exact reference search retain shareable URLs. Commit and PR history return public identifiers, timestamps and attributed GitHub logins. Commit messages, PR titles and author names stay out of public responses. Fixture routes are blocked on the application server.
+The [Render dashboard](https://devdynamics-platform.onrender.com/dashboard) serves Angular, the public Spring API, and the protected operator workspace. The [Vercel dashboard](https://devdynamics-v2-static-preview.vercel.app/dashboard) serves the same public views, uses Render for live data, and can show an independently published aggregate snapshot during a Render outage.
 
-Optional public feed authentication uses a dedicated server-side GitHub OAuth or classic personal access token with no scopes in `GITHUB_PUBLIC_FETCH_TOKEN`. Metadata and visibility observations remain anonymous. The worker requires fresh anonymous verification for the same repository ID and publication epoch before requesting a feed page. An absent or nonempty GitHub OAuth scope header pauses the checkpoint. The existing general GitHub credential stays separate. Leaving the option unset preserves anonymous fetching.
+### Production coverage on 5 December 2026
 
-[Public dashboard when no repository is eligible](docs/public-dashboard-unavailable.png) · Local candidate capture, with no activity rendered.
+| Repository | Backfill window (days) | Unique commits | Unique PRs | Latest sync |
+| --- | ---: | ---: | ---: | ---: |
+| angular/angular | 170 | 1,864 | 2,423 | 12 |
+| grafana/grafana | 29 | 1,548 | 2,199 | 15 |
+| micrometer-metrics/micrometer | 450 | 1,528 | 1,372 | 8 |
+| prometheus/prometheus | 210 | 1,923 | 1,740 | 13 |
+| spring-projects/spring-boot | 175 | 2,882 | 558 | 14 |
+| spring-projects/spring-framework | 650 | 3,822 | 1,120 | 11 |
+| **Total** | | **13,567** | **9,412** | |
 
-After release approval, validate an encrypted Neon backup, pin a manual deploy on the existing Render service, smoke-test public and operator routes, then promote the matching prebuilt frontend to the existing Vercel alias. Keep both current deployment IDs for rollback. The correction adds no schema migration. Production ingestion starts with the verified Micrometer baseline and expands one repository at a time across Spring Boot, Spring Framework, Angular, Micrometer, Prometheus and Grafana, with a nine-request slice, quota checks and checkpoint resumes. Stop on rate limits or approaching provider quotas. The 23,007-record isolated run remains separate from production. [Expansion evidence](docs/phase5b-expansion.md)
+The protected operator API confirmed **22,979 unique repository-scoped records**, six successful runs, and an empty queue with zero paused runs. The production database audit recorded both feed checkpoints complete for all six repositories, zero duplicate keys, and 31,301,632 database bytes. The live coverage API confirmed both feed watermarks and current publication eligibility for all six. Windows describe bounded backfills. They do not guarantee complete GitHub history. [Isolated 23,007-record CI benchmark](docs/phase5b-expansion.md)
 
-Keep snapshot refresh manual until an authorized bounded job can reliably reverify every included repository, publish before the earliest 30-minute deadline and stay within the free account's measured quotas. Six repositories checked every 20 minutes use 18 GitHub metadata requests per hour before ingestion. One Blob write every 25 minutes uses 1,728 advanced operations in 30 days before retries and other usage. A 20-minute schedule exceeds Hobby's 2,000 included writes, and best-effort scheduling can miss an expiry. Render's existing hostname can cold-start. Vercel's static shell stays available and suppresses expired or withdrawn data. [Render Free](https://render.com/docs/free) · [Vercel Blob limits](https://vercel.com/docs/vercel-blob/usage-and-pricing) · [GitHub Actions schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+Both hosted dashboards showed **11,405 commits, 8,846 PR openings and 5,688 PR merges** in the snapshot's bounded 366-day UTC window. Browser checks confirmed all six entries in the repository list and exercised the activity charts, filtered commit history and pagination, PR history, contributor rankings, and exact SHA-prefix lookup. [Render screenshot](docs/production-render-overview.png) · [Vercel screenshot](docs/production-vercel-overview.png)
 
-## Production release
+### Publication and recovery
 
-The existing Render URL and independent Vercel viewer run release `d60c06c`. Render deploy `dep-dc9b3jrrjlhs73bqh2lg` applied Flyway V4–V8 on PostgreSQL 18 after the encrypted pre-release backup was restored and checked on isolated PostgreSQL 18. Hosted HTTPS checks verified operator sign-in and logout, session rotation, CSRF and credential-free public CORS. Vercel deploy `dpl_BTrRq2NPnJMsf8mkGtmm9ghpATfg` serves the public dashboard and keeps administration on the Render origin.
+Production uses a dedicated zero-scope GitHub credential for public metadata and numeric feeds. Credentialed public responses must carry an explicitly empty OAuth scope header. The metadata must confirm public visibility for the stored GitHub repository ID. Only successful metadata verification renews the deadline. PostgreSQL applies the current approval epoch to public rows. Public endpoints omit commit messages, PR titles, author names, and email addresses.
 
-Scheduled ingestion remains disabled. Render Free can sleep, and snapshot data is suppressed when the manifest expires, is withdrawn, or fails validation. The static shell stays available in those states.
+While Render is awake, the visibility worker starts checking repositories after 20 minutes. PostgreSQL expires eligibility after 30 minutes. During a cold-start check, Render initially timed out and subsequently served live data for all six repositories. Public coverage showed renewed verification timestamps with the same completed feed watermarks. With the previous Blob expired, both hosts rendered from the live API. Vercel hid expired data when Render was blocked in the test browser and rendered the refreshed Blob under the same simulated outage. Commit and PR history, live-only contributor queries, and reference lookup require the API.
 
-The 4 December 2026 production pilot completed a 21-day Micrometer backfill and stored 93 unique commits and 78 unique pull requests. The backfill used four GitHub requests in 6.903 seconds with zero retries or failures. PostgreSQL counts matched the completed run and the published snapshot. The initial snapshot had an 18:45 IST expiry deadline. Coverage is limited to Micrometer until more repositories are approved and synchronized.
+The refreshed snapshot was published at **12:03:42 IST** with an expiry deadline of **12:31:42 IST** on 5 December 2026. Public readback confirmed the six repository names, the manifest's SHA-256 digest, and a 90,122-byte envelope. The deadline is the earliest included repository's current visibility deadline. Publication and historical ingestion remain operator-triggered. The static shell loads independently, and expired data is hidden when live data is unavailable. A 20-minute publishing schedule would require 2,160 Blob writes in 30 days before retries, above the Hobby allowance of 2,000 advanced operations. [Render Free](https://render.com/docs/free) · [Vercel Blob allowances](https://vercel.com/docs/vercel-blob/usage-and-pricing)
+
+The [one-shot publisher](scripts/publish-verified-snapshot.mjs) checks the existing pointer, the six approved sources, the authoritative deadlines, and payload integrity. It conditionally overwrites the existing object using its ETag, then reads back the stored bytes. A withdrawn pointer requires a separate release decision. From the checkout, use Node 22.23 with `@vercel/blob` 2.8 on the module path and the project's configured development OIDC environment.
+
+```powershell
+vercel env run -p devdynamics-v2-static-preview -e development -- node scripts/publish-verified-snapshot.mjs --check
+```
+
+Use `--publish` for an authorized write and `--verify` to check a current pointer. Expiry and withdrawal cannot recall previously downloaded copies.
+
+### Deployed revisions
+
+Render deploy `dep-dc9q6c0u01pc73b0e4p0` runs `69f2574` with Java 21 and the existing Flyway V8 schema on Neon PostgreSQL 18. Vercel deploy `dpl_9NmxkXWYYPs9swj5qHGHusArbhp3` serves the unified frontend built from `35f313d`. An unauthenticated request to the protected operator API returned HTTP 401. Public search uses PostgreSQL. The release uses Render Free, Neon Free, and Vercel Hobby. No paid resource or upgrade was used for the release continuation. [CI run for `69f2574`](https://github.com/moto23/Devdynamics-Platform/actions/runs/47484797870)
 
 ## Phase 4C operator workspace
 
@@ -55,7 +75,9 @@ Inspect the original hero, themes and responsive screenshots in the [design note
 
 ```mermaid
 flowchart LR
-    Browser["Angular 21 browser"] -->|HTTPS| App["Spring Boot REST + Angular assets<br/>One Render Docker service"]
+    Browser["Angular 21 browser"] -->|Static frontend| Vercel["Vercel CDN"]
+    Browser -->|Verified snapshot| Blob["Vercel Blob"]
+    Browser -->|Live HTTPS API| App["Spring Boot REST + Angular assets<br/>One Render Docker service"]
     App -->|Verified TLS| DB[("Neon PostgreSQL<br/>Data, analytics, sync queue, search")]
     App -->|Resumable REST ingestion| GH["GitHub API"]
     App -.->|Optional search index| ES["Elasticsearch"]
@@ -162,7 +184,7 @@ Commits are pinned to the resolved default-branch head. Explicit historical PR b
 
 Public reads are available at `GET /api/public/repositories`, `GET /api/public/analytics/{summary,commit-trends,pr-cycle-time}` and `GET /api/public/search?repository=owner/name&q=123`. Public search matches a commit SHA prefix or exact PR number. Results link back to GitHub and omit names, email, messages, titles and internal IDs. Analytics use bounded UTC date ranges and aggregate contributor activity as an engineering activity indicator. The existing fixture retains its own endpoints. Authenticated search and optional Elasticsearch remain available on the existing admin API.
 
-Run a backfill after approval to attest source rows anonymously in the current approval epoch. A worker rechecks availability on GitHub starting 20 minutes after the last verification. The PostgreSQL publication view expires verification at 30 minutes if rechecks cannot run. Observed loss of access or a changed repository identity revokes approval. Transient verification failures suppress visibility. Withdrawal, disablement and deletion exclude rows on subsequent reads. GitHub changes between observations can only be detected at the next check. Any future snapshot export must use the same view and row epoch, include an expiry and support withdrawal from the CDN. Previously downloaded copies cannot be recalled.
+Run a backfill after approval to attest source rows in the current approval epoch. A worker rechecks availability on GitHub starting 20 minutes after the last verification. The PostgreSQL publication view expires verification at 30 minutes if rechecks cannot run. Observed loss of access or a changed repository identity revokes approval. Transient verification failures suppress visibility. Withdrawal, disablement and deletion exclude rows on subsequent reads. GitHub changes between observations can only be detected at the next check. Snapshot exports use the same view and row epoch, include an expiry, and support withdrawal at the publication pointer. Previously downloaded copies cannot be recalled.
 
 For the optional PostgreSQL test, point `DEVDYNAMICS_TEST_JDBC_URL` at an explicitly disposable loopback PostgreSQL database and set `DEVDYNAMICS_TEST_DB_USER` and `DEVDYNAMICS_TEST_DB_PASSWORD` through protected environment variables. The test creates and drops a unique schema. Ordinary verification runs without these settings. For this checkout’s local launcher, use the supported `-ImportNeon` flow only with a confirmed non-production endpoint. The existing launcher reuses DPAPI vaults only at their original checkout path under the same account and machine. It does not import another checkout’s vault or identify whether an endpoint is production.
 
@@ -170,13 +192,13 @@ For the optional PostgreSQL test, point `DEVDYNAMICS_TEST_JDBC_URL` at an explic
 
 Open `/operator` on the Spring Boot origin. Browser sign-in uses the fixed `operator` account and a bcrypt password hash from `DEVDYNAMICS_OPERATOR_PASSWORD_HASH`. Supply a cost 10–14 bcrypt hash as a server secret when enabling the workspace. An absent hash disables sign-in. The existing `DEVDYNAMICS_ADMIN_KEY` and `DEVDYNAMICS_METRICS_KEY` continue to protect their original stateless routes. The browser never receives either key. The path-scoped session cookie defaults to Secure, HttpOnly and SameSite=Strict. The session ID rotates on sign-in, with a 20-minute idle timeout and an eight-hour maximum age. The single operator account gets five sign-in attempts per minute per backend instance. For a deliberate local HTTP test, set `DEVDYNAMICS_OPERATOR_SECURE_COOKIE=false` only on the loopback process.
 
-The operator API shares the registry and queue. It verifies a new repository with GitHub before registration. Approval requires known public metadata and publication still depends on anonymous verification. Browser deletion requires prior deactivation and the typed repository name. Status includes distinct stored row counts, retry and checkpoint state, last successful incremental sync and next eligible scheduled time. Intervals range from 5 to 10,080 minutes. `DEVDYNAMICS_SCHEDULE_ENABLED` defaults to false. When enabled, scheduled enqueueing works while Spring Boot is awake. Manual queue processing and public visibility rechecks use their existing independent worker control. Audit records contain fixed action/outcome labels, a time and optional repository ID.
+The operator API shares the registry and queue. It verifies a new repository with GitHub before registration. Approval requires known public metadata and publication still depends on current public visibility verification. Browser deletion requires prior deactivation and the typed repository name. Status includes distinct stored row counts, retry and checkpoint state, last successful incremental sync and next eligible scheduled time. Intervals range from 5 to 10,080 minutes. `DEVDYNAMICS_SCHEDULE_ENABLED` defaults to false. When enabled, scheduled enqueueing works while Spring Boot is awake. Manual queue processing and public visibility rechecks use their existing independent worker control. Audit records contain fixed action/outcome labels, a time and optional repository ID.
 
-The feature-branch integration workflow uses disposable PostgreSQL 17 on a standard Ubuntu runner and Java 21 via Maven Wrapper. A feature-branch commit containing `[github pilot]` also enables the bounded anonymous Micrometer pilot. The scheduled production workflow and snapshot publication are future work.
+The feature-branch integration workflow uses disposable PostgreSQL 17 on a standard Ubuntu runner and Java 21 via Maven Wrapper. A feature-branch commit containing `[github pilot]` also enables the bounded anonymous Micrometer pilot. Production snapshot publication is manual and scheduled ingestion is disabled.
 
 ### V2 Phase 2A static delivery
 
-`GET /api/public/snapshot` returns a versioned GitHub aggregate export from a read-only PostgreSQL repeatable-read transaction. Each included repository has a successful run in its current approval epoch and current anonymous visibility verification. The export covers up to 12 repositories and 366 UTC dates, with a 512 KiB payload ceiling. It includes counts, anonymous contributor aggregates, event days, cycle-time statistics, observed ranges and sync times. Raw messages, identities, emails and fixture data are excluded. Observed ranges describe stored activity and do not guarantee complete source history.
+`GET /api/public/snapshot` returns a versioned GitHub aggregate export from a read-only PostgreSQL repeatable-read transaction. Each included repository has a successful run in its current approval epoch and current public visibility verification. The export covers up to 12 repositories and 366 UTC dates, with a 512 KiB payload ceiling. It includes counts, anonymous contributor aggregates, event days, cycle-time statistics, observed ranges and sync times. Raw messages, identities, emails and fixture data are excluded. Observed ranges describe stored activity and do not guarantee complete source history.
 
 Build from `frontend/` with `npm run build:static`. Set `DEVDYNAMICS_PUBLIC_API_ORIGIN` and optionally `DEVDYNAMICS_OPERATOR_ORIGIN` to exact HTTPS origins. On Spring Boot, set `DEVDYNAMICS_PUBLIC_ORIGINS` to the comma-separated exact origins allowed to read the public APIs. The browser sends no credentials to the public APIs. The combined build reads the same public API on its own origin and keeps operator traffic same-origin. Static hosting serves `dist/static/browser` with client-route fallback and `Cache-Control: no-store` on `/delivery/*`. See the independent [Vercel configuration](frontend/vercel.json) and [Render Static Site template](frontend/render-static.yaml).
 
@@ -225,7 +247,7 @@ After ingestion or repository changes, the app rebuilds the derived index in bat
 
 ## Render deployment
 
-[render.yaml](render.yaml) describes one free Docker web service in Singapore with automatic deploys from `main`. The image builds Angular and Maven separately and runs Java 21 with a container-aware heap limit. Spring Boot binds to Render’s `PORT` and serves Angular and REST on one origin. Render checks `/actuator/health`. [Render Docker deployment](https://render.com/docs/docker) · [Render port binding](https://render.com/docs/web-services#port-binding)
+[render.yaml](render.yaml) describes one free Docker web service in Singapore tracking `main`. The hosted service has automatic deployment disabled. The image builds Angular and Maven separately and runs Java 21 with a container-aware heap limit. Spring Boot binds to Render’s `PORT` and serves Angular and REST on one origin. Render checks `/actuator/health`. [Render Docker deployment](https://render.com/docs/docker) · [Render port binding](https://render.com/docs/web-services#port-binding)
 
 The live deployment uses one Free instance, the Starter build pipeline on a Hobby workspace without a payment method, and the independent Neon Free project. Preview instances and additional infrastructure are disabled. [Live health endpoint](https://devdynamics-platform.onrender.com/actuator/health)
 
